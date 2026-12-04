@@ -44,7 +44,7 @@ if(N8V_FFMPEG AND NOT EMSCRIPTEN)
   set(_N8V_FFMPEG_PFX_swscale sw)
 
   set(_N8V_FFMPEG_LIBS avutil avcodec avformat swscale)
-  set(_N8V_FFMPEG_OK PkgConfig_FOUND)
+  set(_N8V_FFMPEG_OK ${PkgConfig_FOUND})
   if(PkgConfig_FOUND)
     foreach(_lib IN LISTS _N8V_FFMPEG_LIBS)
       pkg_check_modules(_N8V_PC_${_lib} QUIET lib${_lib})

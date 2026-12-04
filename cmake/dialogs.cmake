@@ -4,7 +4,6 @@ set(N8V_DIALOG_SOURCES source/core/dialogs/file_dialog.cpp source/core/dialogs/m
 if(WIN32)
   list(APPEND N8V_DIALOG_SOURCES source/core/dialogs/dialog_win32.cpp source/core/notifications/notification_win32.cpp source/core/crash_win32.cpp)
 elseif(APPLE)
-  enable_language(OBJCXX)
   list(APPEND N8V_DIALOG_SOURCES source/core/dialogs/dialog_cocoa.mm source/core/notifications/notification_none.cpp)
 elseif(EMSCRIPTEN)
   list(APPEND N8V_DIALOG_SOURCES source/core/dialogs/dialog_none.cpp source/core/notifications/notification_web.cpp)

@@ -27,6 +27,10 @@
 #include "backends/native_winui3/winui3_tree_backend.hpp"
 #endif
 
+#ifdef N8V_HAS_COCOA_BACKEND
+#include "backends/native_cocoa/cocoa_tree_backend.hpp"
+#endif
+
 #ifdef _WIN32
 #include "core/crash_log.hpp"
 #endif
@@ -104,6 +108,15 @@ std::unique_ptr<Backend> tryQtBackend() {
   return nullptr;
 }
 
+std::unique_ptr<Backend> tryCocoaBackend() {
+#ifdef N8V_HAS_COCOA_BACKEND
+  if (detail::cocoaAvailable()) {
+    return detail::makeCocoaTreeBackend();
+  }
+#endif
+  return nullptr;
+}
+
 std::unique_ptr<Backend> tryWinUI3Backend() {
 #ifdef N8V_HAS_WINUI3_BACKEND
   if (detail::winui3Available()) {
@@ -129,6 +142,9 @@ std::unique_ptr<Backend> selectBackend() {
     if (auto backend = tryWinUI3Backend()) {
       return backend;
     }
+    if (auto backend = tryCocoaBackend()) {
+      return backend;
+    }
     const bool qtFirst = preferredToolkitForDesktop() == NativeToolkit::Qt;
     if (auto backend = qtFirst ? tryQtBackend() : tryGtk4Backend()) {
       return backend;
@@ -146,6 +162,10 @@ std::unique_ptr<Backend> selectBackend() {
     }
   } else if (is("winui3", "winui")) {
     if (auto backend = tryWinUI3Backend()) {
+      return backend;
+    }
+  } else if (is("cocoa", "appkit") || is("macos", "mac")) {
+    if (auto backend = tryCocoaBackend()) {
       return backend;
     }
   }

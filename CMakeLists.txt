@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.18)
 project(n8v VERSION 0.1.0 LANGUAGES CXX C)
+if(APPLE)
+  enable_language(OBJC OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -160,7 +163,7 @@ cl_import_source(
   NAME bundle_cmake
   DOWNLOAD_ONLY
   REPO https://github.com/gradylink/bundle.cmake.git
-  REF 50814e22ed67c0069ed9826f84a6817e0fd56c2b
+  REF 01f64897efe84f97033293edc3aa5a6b5e6296c0
 )
 include("${CL_SOURCE_DIR}/cmake/bundle.cmake")
 
@@ -405,6 +408,7 @@ if(NOT EMSCRIPTEN)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/qt.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/ftxui.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/winui3.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/cocoa.cmake")
 endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/html.cmake")
 
@@ -640,6 +644,12 @@ foreach(_n8v_target ${_n8v_targets})
     target_compile_definitions(${_n8v_target} PRIVATE N8V_HAS_WINUI3_BACKEND)
     target_include_directories(${_n8v_target} SYSTEM PRIVATE ${N8V_WINUI3_INCLUDE_DIRS})
     target_link_libraries(${_n8v_target} PRIVATE user32 shell32 ole32 oleaut32 runtimeobject)
+  endif()
+
+  if(N8V_HAVE_COCOA)
+    target_sources(${_n8v_target} PRIVATE source/backends/native_cocoa/cocoa_tree_backend.mm)
+    target_compile_definitions(${_n8v_target} PRIVATE N8V_HAS_COCOA_BACKEND)
+    target_link_libraries(${_n8v_target} PRIVATE "-framework AVKit" "-framework AVFoundation" "-framework CoreMedia" "-framework QuartzCore")
   endif()
 
   if(N8V_HAVE_FTXUI)
