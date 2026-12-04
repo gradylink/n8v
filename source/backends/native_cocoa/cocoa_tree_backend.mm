@@ -2437,6 +2437,26 @@ void CocoaTreeBackend::applyDocument(NativeNode &nn, const n8v_document_options 
   text.linkTextAttributes = @{NSForegroundColorAttributeName : NSColor.linkColor, NSCursorAttributeName : NSCursor.pointingHandCursor};
 }
 
+static NSString *sniffedMimeType(NSURL *url) {
+  if (!url.isFileURL || url.pathExtension.length > 0) return nil;
+  NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:url error:nil];
+  NSData *head = [file readDataUpToLength:16 error:nil];
+  [file closeAndReturnError:nil];
+  if (head.length < 12) return nil;
+  const unsigned char *b = static_cast<const unsigned char *>(head.bytes);
+  const auto is = [&](size_t at, const char *text) { return std::memcmp(b + at, text, std::strlen(text)) == 0; };
+  if (is(4, "ftyp")) {
+    if (is(8, "qt  ")) return @"video/quicktime";
+    if (is(8, "M4A ") || is(8, "M4B ")) return @"audio/mp4";
+    return @"video/mp4";
+  }
+  if (is(0, "ID3") || (b[0] == 0xFF && (b[1] & 0xE0) == 0xE0)) return @"audio/mpeg";
+  if (is(0, "RIFF") && is(8, "WAVE")) return @"audio/wav";
+  if (is(0, "FORM") && is(8, "AIFF")) return @"audio/aiff";
+  if (is(0, "fLaC")) return @"audio/flac";
+  return nil;
+}
+
 void CocoaTreeBackend::applyMedia(NativeNode &nn, const char *source, bool autoplay, bool loop, bool muted) {
   auto *view = static_cast<AVPlayerView *>(nn.widget);
   *nn.loop = loop;
@@ -2447,7 +2467,14 @@ void CocoaTreeBackend::applyMedia(NativeNode &nn, const char *source, bool autop
     if (!wanted.empty()) {
       NSURL *url = wanted.find("://") != std::string::npos ? [NSURL URLWithString:nsstr(wanted)] : [NSURL fileURLWithPath:nsstr(wanted)];
       if (url) {
-        AVPlayer *player = [AVPlayer playerWithURL:url];
+        AVPlayer *player = nil;
+        if (NSString *mime = sniffedMimeType(url)) {
+          if (@available(macOS 14.0, *)) {
+            AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:@{AVURLAssetOverrideMIMETypeKey : mime}];
+            player = [AVPlayer playerWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
+          }
+        }
+        if (!player) player = [AVPlayer playerWithURL:url];
         __weak AVPlayer *weakPlayer = player;
         std::shared_ptr<bool> loops = nn.loop;
         nn.endObserver = [NSNotificationCenter.defaultCenter addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
@@ -2498,6 +2525,8 @@ void CocoaTreeBackend::applySidebar(NativeNode &nn, const n8v_sidebar_options &o
     return probe.selectionHighlightStyle;
   }();
   nn.table.selectionHighlightStyle = collapsed ? NSTableViewSelectionHighlightStyleNone : sourceListHighlight;
+  nn.tableScroll.hasVerticalScroller = !collapsed;
+  [nn.tableScroll tile];
   CGFloat minWidth = o.min_width > 0.0f ? (CGFloat)o.min_width : kSidebarMinWidth;
   CGFloat maxWidth = o.max_width > 0.0f ? (CGFloat)o.max_width : kSidebarMaxWidth;
   if (o.width.mode == N8V_SIZING_FIXED) {

@@ -1,0 +1,12 @@
+add_executable(n8v-sidebar-collapsed-example main.cpp)
+if(TARGET n8v)
+  target_link_libraries(n8v-sidebar-collapsed-example PRIVATE n8v)
+else()
+  target_link_libraries(n8v-sidebar-collapsed-example PRIVATE n8v_shared)
+endif()
+if(EMSCRIPTEN)
+  set_target_properties(n8v-sidebar-collapsed-example PROPERTIES SUFFIX ".html")
+endif()
+
+n8v_embed_manifest(n8v-sidebar-collapsed-example)
+n8v_copy_runtime(n8v-sidebar-collapsed-example)
