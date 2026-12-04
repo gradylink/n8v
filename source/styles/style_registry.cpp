@@ -16,6 +16,9 @@
 #endif
 #include <windows.h>
 #endif
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 
 namespace n8v {
 namespace {
@@ -79,6 +82,13 @@ bool detectDark() {
     return appsUseLightTheme == 0;
   }
   return false;
+#elif defined(__APPLE__)
+  bool dark = false;
+  if (CFPropertyListRef style = CFPreferencesCopyAppValue(CFSTR("AppleInterfaceStyle"), kCFPreferencesAnyApplication)) {
+    dark = CFGetTypeID(style) == CFStringGetTypeID() && CFStringCompare((CFStringRef)style, CFSTR("Dark"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+    CFRelease(style);
+  }
+  return dark;
 #else
   const std::string scheme = lowered(commandOutput("gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null"));
   if (scheme.find("prefer-dark") != std::string::npos) return true;

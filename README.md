@@ -14,6 +14,7 @@ widgets when available and if needed can fall back to built-in styles.
   - Fluent UI
 - GTK4 (with optional libadwaita)
 - Qt6
+- Cocoa/macOS
 
 ### Partial Support
 
@@ -21,7 +22,6 @@ widgets when available and if needed can fall back to built-in styles.
 - Terminal ([FTXUI](https://github.com/ArthurSonzogni/FTXUI), opt in with
   `N8V_BACKEND=tui`)
 - WinUI 3
-- Cocoa/macOS
 
 ## Bindings
 

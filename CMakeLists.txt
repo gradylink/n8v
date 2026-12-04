@@ -612,7 +612,7 @@ foreach(_n8v_target ${_n8v_targets})
   if(WIN32)
     target_link_libraries(${_n8v_target} PRIVATE ole32 shell32 uuid advapi32)
   elseif(APPLE)
-    target_link_libraries(${_n8v_target} PRIVATE "-framework AppKit" "-framework Foundation")
+    target_link_libraries(${_n8v_target} PRIVATE "-framework AppKit" "-framework Foundation" "-framework CoreFoundation" "-framework UserNotifications")
   endif()
 
   if(N8V_HAVE_GTK4)

@@ -855,11 +855,12 @@ typedef struct n8v_notification_options {
 } n8v_notification_options;
 
 /** Whether the system can show notifications at all (Linux: a notification service on the session bus; Windows: balloon notifications from
-    the notification area; the web: the Notification API). Not on macOS yet. */
+    the notification area; macOS: the notification center, for an app run from an .app bundle with a bundle identifier; the web: the
+    Notification API). */
 N8V_API bool n8v_notifications_available(void);
 
 /** Names the app in the notification service. `desktop_entry` is the name of its .desktop file without the extension, which lets the
-    desktop group the notifications under the app and apply its settings. Both may be NULL. */
+    desktop group the notifications under the app and apply its settings. Both may be NULL. macOS takes both from the app bundle instead. */
 N8V_API void n8v_set_notification_app(const char *name, const char *desktop_entry);
 
 /** Shows a system notification. Returns false (and does not call `on_done`) when none could be shown. Must be called from the UI thread;
