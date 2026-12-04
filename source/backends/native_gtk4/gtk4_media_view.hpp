@@ -17,6 +17,8 @@ struct MediaViewOptions {
   bool isFullscreen = false;
 };
 
+struct MediaHandoff;
+
 class MediaView {
 public:
   MediaView(bool video, std::function<void(bool)> requestFullscreen);
@@ -26,6 +28,9 @@ public:
 
   GtkWidget *widget() const;
   void update(const MediaViewOptions &options);
+
+  std::shared_ptr<MediaHandoff> release();
+  void adopt(const std::shared_ptr<MediaHandoff> &handoff);
 
   static MediaView *of(GtkWidget *widget);
 

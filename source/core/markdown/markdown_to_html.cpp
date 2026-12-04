@@ -181,6 +181,7 @@ void appendInlines(std::string &out, const std::vector<InlineRun> &runs, const H
     if (link) {
       appendLinkOpen(out, run.linkUrl);
     }
+    if (run.small) out += "<small>";
     if (run.bold) out += "<b>";
     if (run.italic) out += "<i>";
     if (run.strikethrough) out += "<s>";
@@ -190,6 +191,7 @@ void appendInlines(std::string &out, const std::vector<InlineRun> &runs, const H
     if (run.strikethrough) out += "</s>";
     if (run.italic) out += "</i>";
     if (run.bold) out += "</b>";
+    if (run.small) out += "</small>";
     if (link) out += "</a>";
   }
 }

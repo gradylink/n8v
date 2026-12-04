@@ -419,6 +419,54 @@ struct MediaView::Impl {
   }
 };
 
+struct MediaHandoff {
+  std::unique_ptr<Engine> engine;
+  MediaViewOptions applied;
+  bool muted = false;
+  double volumeLevel = 1.0;
+  GdkPaintable *frame = nullptr;
+  ~MediaHandoff() {
+    engine.reset();
+    if (frame) g_object_unref(frame);
+  }
+};
+
+std::shared_ptr<MediaHandoff> MediaView::release() {
+  Impl &d = *impl_;
+  if (!d.engine) return nullptr;
+  auto handoff = std::make_shared<MediaHandoff>();
+  handoff->engine = std::move(d.engine);
+  handoff->applied = d.applied;
+  handoff->muted = d.muted;
+  handoff->volumeLevel = d.volumeLevel;
+  if (d.picture) {
+    if (GdkPaintable *shown = gtk_picture_get_paintable(GTK_PICTURE(d.picture))) handoff->frame = GDK_PAINTABLE(g_object_ref(shown));
+    gtk_picture_set_paintable(GTK_PICTURE(d.picture), nullptr);
+  }
+  d.haveApplied = false;
+  return handoff;
+}
+
+void MediaView::adopt(const std::shared_ptr<MediaHandoff> &handoff) {
+  Impl &d = *impl_;
+  if (!handoff || !handoff->engine) return;
+  d.engine = std::move(handoff->engine);
+  d.applied = handoff->applied;
+  d.haveApplied = true;
+  d.muted = handoff->muted;
+  d.volumeLevel = handoff->volumeLevel;
+  gtk_range_set_value(GTK_RANGE(d.volume), d.volumeLevel);
+  d.shownPlaying = d.shownFailed = d.shownLoaded = false;
+  d.shownMuted = !d.muted;
+  d.shownPosition = d.shownDuration = -1;
+  d.seekMax = 0.0;
+  d.sentW = d.sentH = -1;
+  if (d.picture) {
+    if (GdkPaintable *live = d.engine->paintable()) gtk_picture_set_paintable(GTK_PICTURE(d.picture), live);
+    else if (handoff->frame) gtk_picture_set_paintable(GTK_PICTURE(d.picture), handoff->frame);
+  }
+}
+
 MediaView::MediaView(bool video, std::function<void(bool)> requestFullscreen) : impl_(std::make_unique<Impl>(video, std::move(requestFullscreen))) {
   impl_->build();
   g_object_set_data_full(G_OBJECT(impl_->root), kViewKey, this, +[](gpointer data) { delete static_cast<MediaView *>(data); });

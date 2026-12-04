@@ -104,7 +104,8 @@ enum class NativeKind {
   SidebarDivider,
   Video,
   Audio,
-  Divider
+  Divider,
+  Tabs
 };
 
 struct NativeNode {
@@ -169,6 +170,7 @@ n8v_sizing sizingFor(const NativeNode &nn, bool horizontal) {
       [&](const n8v_sidebar_options &) { return growSizing(); },
       [&](const n8v_entry_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const n8v_dropdown_options &) { return horizontal ? growSizing() : fitSizing(); },
+      [&](const n8v_tabs_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const n8v_slider_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const auto &) { return fitSizing(); },
     },
@@ -251,6 +253,8 @@ void applyStyleFromQueryString() {
 class HtmlTreeBackend final : public Backend, public tree::TreeOps {
 public:
   ~HtmlTreeBackend() override { shutdown(); }
+
+  bool supportsFlexWrap() const override { return true; }
 
   bool initialize(int width, int height, std::string_view title) override {
     gInstance = this;
@@ -571,6 +575,12 @@ public:
         if (index >= 0) dispatch::select(node, index);
       }
       break;
+    case Kind::Tabs:
+      if (type == "click") {
+        dispatch::select(node, std::atoi(value.c_str()));
+        apply(native(node) ? *native(node) : root_);
+      }
+      break;
     case Kind::Slider:
       if (type == "input") dispatch::setSlider(node, (float)std::atof(value.c_str()));
       break;
@@ -690,9 +700,10 @@ std::string HtmlTreeBackend::containerCss(NativeNode &nn) {
   for (NativeNode *kid : nn.kids)
     if (kid->floating) hasFloatingKid = true;
 
-  auto flexBox = [&](n8v_direction direction, uint16_t gap, const n8v_padding *padding, n8v_align hAlign, n8v_align vAlign, bool clipH, bool clipV) {
+  auto flexBox = [&](n8v_direction direction, uint16_t gap, const n8v_padding *padding, n8v_align hAlign, n8v_align vAlign, bool clipH, bool clipV, bool wrap = false) {
     const bool row = direction == N8V_DIRECTION_HORIZONTAL;
     out += std::string("display:flex;flex-direction:") + (row ? "row" : "column") + ";gap:" + std::to_string(gap) + "px;";
+    if (wrap && row) out += "flex-wrap:wrap;";
     if (padding)
       out += "padding:" + std::to_string(padding->top) + "px " + std::to_string(padding->right) + "px " + std::to_string(padding->bottom) + "px " +
              std::to_string(padding->left) + "px;";
@@ -705,7 +716,7 @@ std::string HtmlTreeBackend::containerCss(NativeNode &nn) {
   };
   std::visit(
     Overloaded{
-      [&](const n8v_flex_options &o) { flexBox(o.direction, o.gap, &o.padding, o.h_align, o.v_align, o.clip_horizontal, o.clip_vertical); },
+      [&](const n8v_flex_options &o) { flexBox(o.direction, o.gap, &o.padding, o.h_align, o.v_align, o.clip_horizontal, o.clip_vertical, o.wrap); },
       [&](const n8v_panel_options &o) {
         flexBox(o.direction, o.gap, nullptr, o.h_align, o.v_align, o.clip_horizontal, o.clip_vertical);
         const n8v_color accent = resolveThemeColor(o.accent);
@@ -1022,6 +1033,10 @@ void HtmlTreeBackend::build(NativeNode &nn) {
   }
   case Kind::Dropdown:
     nn.outer = nn.widget = createEl("select");
+    break;
+  case Kind::Tabs:
+    nn.outer = nn.widget = createEl("div");
+    setAttr(nn.widget, "role", "tablist");
     break;
   case Kind::Slider: {
     nn.outer = nn.widget = createEl("input");
@@ -1350,6 +1365,32 @@ void HtmlTreeBackend::apply(NativeNode &nn) {
         const int *selected = std::get_if<int>(&pn.bound);
         const bool inRange = selected && *selected >= 0 && (size_t)*selected < o.item_count;
         nn.widget.set("selectedIndex", inRange ? *selected + (hasPlaceholder ? 1 : 0) : (hasPlaceholder ? 0 : -1));
+      },
+      [&](const n8v_tabs_options &o) {
+        setCss(nn.widget, "display:flex;gap:4px;border-bottom:1px solid rgba(128,128,128,0.35);");
+        std::string key;
+        for (size_t i = 0; i < o.item_count; ++i) key += std::string(o.items[i] ? o.items[i] : "") + '\n';
+        const int *selected = std::get_if<int>(&pn.bound);
+        const int chosen = selected ? *selected : -1;
+        key += std::to_string(chosen);
+        if (key != nn.lastItemsKey) {
+          nn.widget.set("innerHTML", std::string());
+          for (size_t i = 0; i < o.item_count; ++i) {
+            val tab = createEl("button");
+            tab.set("textContent", std::string(o.items[i] ? o.items[i] : ""));
+            setAttr(tab, "role", "tab");
+            setAttr(tab, "aria-selected", (int)i == chosen ? "true" : "false");
+            bindEvents(nn, tab, true);
+            setAttr(tab, "data-n8v-slot", std::to_string(i));
+            setCss(
+              tab,
+              std::string("background:none;border:none;color:inherit;font:inherit;cursor:pointer;padding:8px 14px;margin-bottom:-1px;") +
+                ((int)i == chosen ? "font-weight:600;border-bottom:2px solid currentColor;" : "opacity:0.7;border-bottom:2px solid transparent;")
+            );
+            nn.widget.call<void>("appendChild", tab);
+          }
+          nn.lastItemsKey = key;
+        }
       },
       [&](const n8v_slider_options &o) {
         setClass(nn.outer, classFor(css::sliderCss(paint)));

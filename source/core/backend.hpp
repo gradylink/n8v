@@ -38,6 +38,7 @@ struct Backend {
    * @return Whether initialization succeeded.
    */
   virtual bool initialize(int width, int height, std::string_view title) = 0;
+  virtual bool isBuiltIn() const { return false; }
 
   /**
    * @return Whether the window should stay open.
@@ -85,6 +86,8 @@ struct Backend {
   virtual bool isEntryFocused(int) const { return false; }
 
   virtual bool supportsMultilineEntry() const { return true; }
+  /** Whether a flex with `wrap` set lays its children out in lines. */
+  virtual bool supportsFlexWrap() const { return false; }
 
   virtual bool rendersNativeChrome() const { return true; }
 
@@ -130,5 +133,11 @@ struct Backend {
 };
 
 Backend &activeBackend();
+
+namespace detail {
+
+bool switchToBuiltInBackend();
+
+} // namespace detail
 
 } // namespace n8v

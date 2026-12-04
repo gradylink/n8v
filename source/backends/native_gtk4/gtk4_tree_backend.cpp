@@ -30,6 +30,10 @@
 #if ADW_CHECK_VERSION(1, 5, 0)
 #define N8V_HAVE_ADW_ALERT_DIALOG 1
 #endif
+#if ADW_CHECK_VERSION(1, 7, 0)
+#define N8V_HAVE_ADW_INLINE_SWITCHER 1
+#define N8V_HAVE_ADW_WRAP_BOX 1
+#endif
 #endif
 
 #include <algorithm>
@@ -163,7 +167,8 @@ enum class NativeKind {
   SidebarDivider,
   Video,
   Audio,
-  Divider
+  Divider,
+  Tabs
 };
 
 struct NativeNode {
@@ -178,6 +183,8 @@ struct NativeNode {
   GtkWidget *label = nullptr;
   GtkWidget *image = nullptr;
   GtkWidget *picture = nullptr;
+  GtkWidget *docFrame = nullptr;
+  GtkWidget *sizeFrame = nullptr;
   GtkWidget *startSpacer = nullptr;
   GtkWidget *endSpacer = nullptr;
   GtkWidget *backdrop = nullptr;
@@ -215,6 +222,8 @@ struct NativeNode {
   std::string roundClass;
   std::vector<GtkWidget *> inlinePics;
   size_t dropdownCount = 0;
+  GtkWidget *tabStack = nullptr;
+  size_t tabCount = 0;
   const void *textureSource = nullptr;
   std::string registeredId;
 
@@ -231,9 +240,47 @@ struct PendingScroll {
 constexpr std::chrono::milliseconds kScrollSettleTime{50};
 constexpr std::chrono::milliseconds kScrollRequestTimeout{2000};
 
+void containerInsertAfter(GtkWidget *container, GtkWidget *child, GtkWidget *sibling) {
+#ifdef N8V_HAVE_ADW_WRAP_BOX
+  if (ADW_IS_WRAP_BOX(container)) return adw_wrap_box_insert_child_after(ADW_WRAP_BOX(container), child, sibling);
+#endif
+  gtk_box_insert_child_after(GTK_BOX(container), child, sibling);
+}
+
+void containerRemove(GtkWidget *container, GtkWidget *child) {
+#ifdef N8V_HAVE_ADW_WRAP_BOX
+  if (ADW_IS_WRAP_BOX(container)) return adw_wrap_box_remove(ADW_WRAP_BOX(container), child);
+#endif
+  gtk_box_remove(GTK_BOX(container), child);
+}
+
+void containerReorderAfter(GtkWidget *container, GtkWidget *child, GtkWidget *sibling) {
+#ifdef N8V_HAVE_ADW_WRAP_BOX
+  if (ADW_IS_WRAP_BOX(container)) return adw_wrap_box_reorder_child_after(ADW_WRAP_BOX(container), child, sibling);
+#endif
+  gtk_box_reorder_child_after(GTK_BOX(container), child, sibling);
+}
+
+bool isWrapBox(GtkWidget *widget) {
+#ifdef N8V_HAVE_ADW_WRAP_BOX
+  return ADW_IS_WRAP_BOX(widget);
+#else
+  (void)widget;
+  return false;
+#endif
+}
+
 class Gtk4TreeBackend final : public Backend, public tree::TreeOps {
 public:
   ~Gtk4TreeBackend() override { shutdown(); }
+
+  bool supportsFlexWrap() const override {
+#ifdef N8V_HAVE_ADW_WRAP_BOX
+    return true;
+#else
+    return false;
+#endif
+  }
 
   bool initialize(int width, int height, std::string_view title) override {
     gtk_init();
@@ -630,7 +677,7 @@ public:
       gtk_list_box_insert(GTK_LIST_BOX(p.listBox), c.outer, (int)rowIndex(p, c));
       g_object_unref(c.outer);
     } else if (!c.floating) {
-      gtk_box_reorder_child_after(GTK_BOX(p.content), c.outer, siblingBefore(p, index));
+      containerReorderAfter(p.content, c.outer, siblingBefore(p, index));
     }
     updateSpacers(p);
     afterKidsChanged(p);
@@ -655,6 +702,7 @@ public:
       --rootOverlayChildren_;
     }
     if (nn->kind() == Kind::Radio && nn->widget) gtk_check_button_set_group(GTK_CHECK_BUTTON(nn->widget), nullptr);
+    if (nn->kind() == Kind::Video) handOffPlayer(node, *nn);
     if (nn->kind() == Kind::Video || nn->kind() == Kind::Audio) releaseStreamInBackground(*nn);
     for (GtkWidget *w : nn->owned) g_object_unref(w);
     delete nn;
@@ -663,6 +711,42 @@ public:
 
 private:
   using Kind = NativeKind;
+
+  std::unordered_map<std::string, std::shared_ptr<MediaHandoff>> parkedPlayers_;
+  guint parkedPlayersTimer_ = 0;
+
+  static std::string videoIdOf(const PNode &node) {
+    const auto *o = propsOf<n8v_video_options>(node);
+    return o && o->id ? o->id : "";
+  }
+
+  void handOffPlayer(PNode &node, NativeNode &nn) {
+    const std::string id = videoIdOf(node);
+    MediaView *view = MediaView::of(nn.widget);
+    if (id.empty() || !view) return;
+    std::shared_ptr<MediaHandoff> handoff = view->release();
+    if (!handoff) return;
+    for (PNode *other : live_) {
+      if (other == &node || videoIdOf(*other) != id) continue;
+      NativeNode *on = native(*other);
+      if (MediaView *ov = on ? MediaView::of(on->widget) : nullptr) {
+        ov->adopt(handoff);
+        return;
+      }
+    }
+    parkedPlayers_[id] = std::move(handoff);
+    if (!parkedPlayersTimer_)
+      parkedPlayersTimer_ = g_timeout_add(
+        500,
+        +[](gpointer data) -> gboolean {
+          auto *self = static_cast<Gtk4TreeBackend *>(data);
+          self->parkedPlayers_.clear();
+          self->parkedPlayersTimer_ = 0;
+          return G_SOURCE_REMOVE;
+        },
+        this
+      );
+  }
 
   static void releaseStreamInBackground(NativeNode &nn) {
     if (!nn.widget) return;
@@ -953,6 +1037,17 @@ private:
     const guint offset = o && o->placeholder && *o->placeholder ? 1 : 0;
     if (selected != GTK_INVALID_LIST_POSITION && selected >= offset) dispatch::select(*node, (int)(selected - offset));
   }
+  static void onTabSelected(GObject *object, GParamSpec *, gpointer userData) {
+    PNode *node = liveNode(userData);
+    if (!node || self_->updating_) return;
+    const char *name = nullptr;
+#ifdef N8V_HAVE_ADW_INLINE_SWITCHER
+    name = adw_view_stack_get_visible_child_name(ADW_VIEW_STACK(object));
+#else
+    name = gtk_stack_get_visible_child_name(GTK_STACK(object));
+#endif
+    if (name) dispatch::select(*node, std::atoi(name));
+  }
   static inline double pinchScale_ = 1.0;
   static inline double pointerX_ = 0.0, pointerY_ = 0.0;
 
@@ -1227,6 +1322,7 @@ n8v_sizing sizingFor(const NativeNode &nn, bool horizontal) {
       [&](const n8v_sidebar_options &) { return growSizing(); },
       [&](const n8v_entry_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const n8v_dropdown_options &) { return horizontal ? growSizing() : fitSizing(); },
+      [&](const n8v_tabs_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const n8v_slider_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const auto &) { return fitSizing(); },
     },
@@ -1263,6 +1359,16 @@ Axis axisFor(const n8v_sizing &s, bool mainAxis, n8v_align alignment, int paddin
   }
   if (s.max > 0.0f) warnOnce(warnedMax, "Sizing max is not supported by the GTK tree backend yet; ignoring it");
   return a;
+}
+
+GtkWidget *wrapInSizeFrame(GtkWidget *child) {
+  GtkWidget *frame = gtk_scrolled_window_new();
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(frame), GTK_POLICY_EXTERNAL, GTK_POLICY_EXTERNAL);
+  gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(frame), TRUE);
+  gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(frame), TRUE);
+  gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(frame), child);
+  gtk_widget_set_overflow(frame, GTK_OVERFLOW_HIDDEN);
+  return frame;
 }
 
 ChildContext contextFor(const NativeNode &parent) {
@@ -1331,10 +1437,10 @@ void replaceInParent(GtkWidget *old, GtkWidget *replacement) {
   GtkWidget *parent = gtk_widget_get_parent(old);
   if (!parent) return;
   g_object_ref(old);
-  if (GTK_IS_BOX(parent)) {
+  if (GTK_IS_BOX(parent) || isWrapBox(parent)) {
     GtkWidget *previous = gtk_widget_get_prev_sibling(old);
-    gtk_box_remove(GTK_BOX(parent), old);
-    gtk_box_insert_child_after(GTK_BOX(parent), replacement, previous);
+    containerRemove(parent, old);
+    containerInsertAfter(parent, replacement, previous);
   } else if (GTK_IS_WINDOW(parent)) {
     gtk_window_set_child(GTK_WINDOW(parent), replacement);
   } else if (GTK_IS_OVERLAY(parent)) {
@@ -1468,13 +1574,30 @@ void Gtk4TreeBackend::applyDocument(NativeNode &nn, const n8v_document_options &
   const int charWidth = std::max(1, std::max(pango_font_metrics_get_approximate_char_width(metrics), pango_font_metrics_get_approximate_digit_width(metrics)) / PANGO_SCALE);
   pango_font_metrics_unref(metrics);
 
-  if (o.width.mode == N8V_SIZING_FIXED && o.width.value > 0.0f) {
+  const bool fixedWidth = o.width.mode == N8V_SIZING_FIXED && o.width.value > 0.0f;
+  if (fixedWidth) {
     const int chars = std::max(1, (int)(o.width.value / (float)charWidth));
     gtk_label_set_width_chars(label, chars);
     gtk_label_set_max_width_chars(label, chars);
+    gtk_widget_set_size_request(nn.widget, (int)o.width.value, -1);
   } else {
     gtk_label_set_width_chars(label, -1);
     gtk_label_set_max_width_chars(label, -1);
+    gtk_widget_set_size_request(nn.widget, -1, -1);
+  }
+  if (fixedWidth && !nn.docFrame) {
+    nn.docFrame = gtk_fixed_new();
+    g_object_ref(nn.widget);
+    gtk_overlay_set_child(GTK_OVERLAY(nn.outer), nullptr);
+    gtk_fixed_put(GTK_FIXED(nn.docFrame), nn.widget, 0, 0);
+    gtk_overlay_set_child(GTK_OVERLAY(nn.outer), nn.docFrame);
+    g_object_unref(nn.widget);
+  } else if (!fixedWidth && nn.docFrame) {
+    g_object_ref(nn.widget);
+    gtk_fixed_remove(GTK_FIXED(nn.docFrame), nn.widget);
+    gtk_overlay_set_child(GTK_OVERLAY(nn.outer), nn.widget);
+    g_object_unref(nn.widget);
+    nn.docFrame = nullptr;
   }
   struct Placed {
     const DecodedImage *image;
@@ -1536,6 +1659,11 @@ void Gtk4TreeBackend::applyDocument(NativeNode &nn, const n8v_document_options &
     pango_attr_list_unref(attributes);
   }
   gtk_widget_set_can_target(nn.widget, markup::documentHasLinks(doc) ? TRUE : FALSE);
+  if (fixedWidth) {
+    int minHeight = 0, naturalHeight = 0;
+    gtk_widget_measure(nn.widget, GTK_ORIENTATION_VERTICAL, (int)o.width.value, &minHeight, &naturalHeight, nullptr, nullptr);
+    gtk_widget_set_size_request(nn.widget, (int)o.width.value, naturalHeight);
+  }
 }
 
 GtkWidget *Gtk4TreeBackend::siblingBefore(NativeNode &parent, size_t index) {
@@ -1589,7 +1717,7 @@ void Gtk4TreeBackend::attach(NativeNode &parent, NativeNode &child, size_t index
     return;
   }
   GtkWidget *container = parent.kind() == Kind::Sidebar ? parent.contentArea : parent.content;
-  gtk_box_insert_child_after(GTK_BOX(container), child.outer, siblingBefore(parent, index));
+  containerInsertAfter(container, child.outer, siblingBefore(parent, index));
 }
 
 void Gtk4TreeBackend::detach(NativeNode &parent, NativeNode &child) {
@@ -1612,7 +1740,7 @@ void Gtk4TreeBackend::detach(NativeNode &parent, NativeNode &child) {
     return;
   }
   GtkWidget *container = parent.kind() == Kind::Sidebar ? parent.contentArea : parent.content;
-  gtk_box_remove(GTK_BOX(container), child.outer);
+  containerRemove(container, child.outer);
 }
 
 void Gtk4TreeBackend::refreshChild(NativeNode &parent, NativeNode &child) {
@@ -1637,6 +1765,14 @@ void Gtk4TreeBackend::layoutChild(NativeNode &c) {
   gtk_widget_set_valign(w, ay.align);
   gtk_widget_set_size_request(w, ax.request, ay.request);
 
+  if (c.sizeFrame) {
+    GtkScrolledWindow *frame = GTK_SCROLLED_WINDOW(c.sizeFrame);
+    gtk_scrolled_window_set_propagate_natural_width(frame, ax.request <= 0);
+    gtk_scrolled_window_set_propagate_natural_height(frame, ay.request <= 0);
+    gtk_scrolled_window_set_min_content_width(frame, ax.request > 0 ? ax.request : -1);
+    gtk_scrolled_window_set_min_content_height(frame, ay.request > 0 ? ay.request : -1);
+  }
+
   if (c.scrolled) {
     gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(c.scrolled), sizingFor(c, true).mode == N8V_SIZING_FIT);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(c.scrolled), sizingFor(c, false).mode == N8V_SIZING_FIT);
@@ -1646,6 +1782,7 @@ void Gtk4TreeBackend::layoutChild(NativeNode &c) {
 void Gtk4TreeBackend::updateSpacers(NativeNode &container) {
   const Kind kind = container.kind();
   if (kind != Kind::Flex && kind != Kind::Panel) return;
+  if (isWrapBox(container.content)) return; // lines pack themselves
   const ChildContext cc = contextFor(container);
   const bool horizontal = cc.orientation == GTK_ORIENTATION_HORIZONTAL;
   const n8v_align mainAlign = horizontal ? cc.hAlign : cc.vAlign;
@@ -2023,6 +2160,14 @@ void Gtk4TreeBackend::applyVideo(NativeNode &nn, const n8v_video_options &o) {
   MediaView *mediaView = MediaView::of(nn.widget);
   const bool withControls = mediaView != nullptr;
 
+  if (mediaView && o.id && *o.id) {
+    auto parked = parkedPlayers_.find(o.id);
+    if (parked != parkedPlayers_.end()) {
+      mediaView->adopt(parked->second);
+      parkedPlayers_.erase(parked);
+    }
+  }
+
   if (mediaView) {
     MediaViewOptions options;
     options.source = source;
@@ -2152,6 +2297,13 @@ void Gtk4TreeBackend::build(NativeNode &nn) {
   PNode &pn = *nn.node;
   switch (nn.kind()) {
   case Kind::Flex: {
+#ifdef N8V_HAVE_ADW_WRAP_BOX
+    if (const auto *flex = propsOf<n8v_flex_options>(pn); flex && flex->wrap && flex->direction == N8V_DIRECTION_HORIZONTAL) {
+      nn.outer = nn.content = adw_wrap_box_new();
+      adw_wrap_box_set_wrap_policy(ADW_WRAP_BOX(nn.content), ADW_WRAP_NATURAL);
+      break;
+    }
+#endif
     nn.outer = nn.content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     break;
   }
@@ -2289,6 +2441,23 @@ void Gtk4TreeBackend::build(NativeNode &nn) {
     connect(nn.widget, "notify::selected", &Gtk4TreeBackend::onDropdownSelected, pn);
     break;
   }
+  case Kind::Tabs: {
+    // The stack only carries the page names and titles the switcher shows; the caller draws the chosen tab's content itself.
+#ifdef N8V_HAVE_ADW_INLINE_SWITCHER
+    nn.tabStack = adw_view_stack_new();
+    nn.outer = nn.widget = adw_inline_view_switcher_new();
+    adw_inline_view_switcher_set_stack(ADW_INLINE_VIEW_SWITCHER(nn.widget), ADW_VIEW_STACK(nn.tabStack));
+#else
+    nn.tabStack = gtk_stack_new();
+    nn.outer = nn.widget = gtk_stack_switcher_new();
+    gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(nn.widget), GTK_STACK(nn.tabStack));
+#endif
+    g_object_ref_sink(nn.tabStack);
+    nn.owned.push_back(nn.tabStack);
+    gtk_widget_set_halign(nn.widget, GTK_ALIGN_START);
+    connect(nn.tabStack, "notify::visible-child-name", &Gtk4TreeBackend::onTabSelected, pn);
+    break;
+  }
   case Kind::Slider: {
     nn.outer = nn.widget = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.0, 1.0, 0.001);
     gtk_scale_set_draw_value(GTK_SCALE(nn.widget), FALSE);
@@ -2315,6 +2484,7 @@ void Gtk4TreeBackend::build(NativeNode &nn) {
       connect(motion, "motion", &Gtk4TreeBackend::onImageMotion, pn);
       gtk_widget_add_controller(nn.widget, motion);
     }
+    nn.sizeFrame = nn.outer = wrapInSizeFrame(nn.widget);
     break;
   }
   case Kind::Icon: {
@@ -2353,6 +2523,7 @@ void Gtk4TreeBackend::build(NativeNode &nn) {
       nn.outer = nn.widget = view->widget();
     }
     gtk_widget_set_overflow(nn.outer, GTK_OVERFLOW_HIDDEN);
+    nn.sizeFrame = nn.outer = wrapInSizeFrame(nn.widget);
     break;
   }
   case Kind::Document: {
@@ -2495,8 +2666,16 @@ void Gtk4TreeBackend::build(NativeNode &nn) {
 }
 
 void Gtk4TreeBackend::applyFlex(NativeNode &nn, const n8v_flex_options &o) {
-  gtk_orientable_set_orientation(GTK_ORIENTABLE(nn.content), o.direction == N8V_DIRECTION_HORIZONTAL ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
-  gtk_box_set_spacing(GTK_BOX(nn.content), o.gap);
+#ifdef N8V_HAVE_ADW_WRAP_BOX
+  if (ADW_IS_WRAP_BOX(nn.content)) {
+    adw_wrap_box_set_child_spacing(ADW_WRAP_BOX(nn.content), o.gap);
+    adw_wrap_box_set_line_spacing(ADW_WRAP_BOX(nn.content), o.gap);
+  } else
+#endif
+  {
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(nn.content), o.direction == N8V_DIRECTION_HORIZONTAL ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
+    gtk_box_set_spacing(GTK_BOX(nn.content), o.gap);
+  }
   gtk_widget_set_margin_start(nn.content, o.padding.left);
   gtk_widget_set_margin_end(nn.content, o.padding.right);
   gtk_widget_set_margin_top(nn.content, o.padding.top);
@@ -2878,6 +3057,7 @@ void Gtk4TreeBackend::updateMultilineHeight(NativeNode &nn) {
   }
   if (height == nn.entryHeight) return;
   nn.entryHeight = height;
+  gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(nn.scrolled), -1);
   gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(nn.scrolled), height);
   gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(nn.scrolled), height);
 }
@@ -2970,6 +3150,41 @@ void Gtk4TreeBackend::apply(NativeNode &nn) {
         const bool inRange = selected && *selected >= 0 && (size_t)*selected < o.item_count;
         guint want = inRange ? (guint)*selected + (hasPlaceholder ? 1 : 0) : (hasPlaceholder ? 0 : GTK_INVALID_LIST_POSITION);
         if (gtk_drop_down_get_selected(GTK_DROP_DOWN(nn.widget)) != want) gtk_drop_down_set_selected(GTK_DROP_DOWN(nn.widget), want);
+      },
+      [&](const n8v_tabs_options &o) {
+        std::string key;
+        for (size_t i = 0; i < o.item_count; ++i) key += std::string(o.items[i] ? o.items[i] : "") + '\n';
+        if (key != nn.lastItemsKey || (nn.lastItemsKey.empty() && o.item_count > 0)) {
+          while (GtkWidget *child = gtk_widget_get_first_child(nn.tabStack)) {
+#ifdef N8V_HAVE_ADW_INLINE_SWITCHER
+            adw_view_stack_remove(ADW_VIEW_STACK(nn.tabStack), child);
+#else
+            gtk_stack_remove(GTK_STACK(nn.tabStack), child);
+#endif
+          }
+          for (size_t i = 0; i < o.item_count; ++i) {
+            GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            const std::string name = std::to_string(i);
+#ifdef N8V_HAVE_ADW_INLINE_SWITCHER
+            adw_view_stack_add_titled(ADW_VIEW_STACK(nn.tabStack), page, name.c_str(), o.items[i] ? o.items[i] : "");
+#else
+            gtk_stack_add_titled(GTK_STACK(nn.tabStack), page, name.c_str(), o.items[i] ? o.items[i] : "");
+#endif
+          }
+          nn.tabCount = o.item_count;
+          nn.lastItemsKey = key;
+        }
+        const int *selected = std::get_if<int>(&pn.bound);
+        if (selected && *selected >= 0 && (size_t)*selected < o.item_count) {
+          const std::string name = std::to_string(*selected);
+#ifdef N8V_HAVE_ADW_INLINE_SWITCHER
+          const char *shown = adw_view_stack_get_visible_child_name(ADW_VIEW_STACK(nn.tabStack));
+          if (!shown || name != shown) adw_view_stack_set_visible_child_name(ADW_VIEW_STACK(nn.tabStack), name.c_str());
+#else
+          const char *shown = gtk_stack_get_visible_child_name(GTK_STACK(nn.tabStack));
+          if (!shown || name != shown) gtk_stack_set_visible_child_name(GTK_STACK(nn.tabStack), name.c_str());
+#endif
+        }
       },
       [&](const n8v_slider_options &o) {
         gtk_range_set_range(GTK_RANGE(nn.widget), o.min, o.max);

@@ -129,8 +129,9 @@ void Sdl2Backend::drawText(const Clay_RenderCommand &command, size_t selStartByt
   vertices.reserve(layout.quads.size() * 4);
   indices.reserve(layout.quads.size() * 6);
 
-  float originX = std::round(command.boundingBox.x);
-  float baselineY = std::round(command.boundingBox.y + layout.generation->ascent * layout.scale);
+  const float pixel = displayScale();
+  float originX = std::round(command.boundingBox.x * pixel) / pixel;
+  float baselineY = std::round((command.boundingBox.y + layout.generation->ascent * layout.scale) * pixel) / pixel;
 
   for (const GlyphQuad &quad : layout.quads) {
     float x0 = originX + quad.x0 * layout.scale;
@@ -153,12 +154,12 @@ void Sdl2Backend::drawText(const Clay_RenderCommand &command, size_t selStartByt
   }
 
   for (const EmojiQuad &emoji : layout.emoji) {
-    const int size = std::max(6, (int)std::lround(textData.fontSize));
+    const int size = std::max(6, (int)std::lround(textData.fontSize * pixel));
     const std::shared_ptr<const EmojiBitmap> bitmap = emojiBitmap(emoji.codepoint, size);
     SDL_Texture *picture = bitmap ? emojiTexture(emoji.codepoint, size) : nullptr;
     if (!picture) continue;
-    SDL_Rect to{(int)std::round(originX + emoji.x * layout.scale), (int)std::round(baselineY - bitmap->ascent), bitmap->width, bitmap->height};
-    SDL_RenderCopy(renderer_, picture, nullptr, &to);
+    SDL_FRect to{originX + emoji.x * layout.scale, baselineY - (float)bitmap->ascent / pixel, (float)bitmap->width / pixel, (float)bitmap->height / pixel};
+    SDL_RenderCopyF(renderer_, picture, nullptr, &to);
   }
 
   if (underline) {

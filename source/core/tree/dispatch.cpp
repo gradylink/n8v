@@ -84,6 +84,8 @@ void select(PNode &node, int index) {
     target = o->selected, onChange = o->on_change, userdata = o->on_change_userdata;
   } else if (auto *o = optionsOf<n8v_dropdown_options>(node)) {
     target = o->selected, onChange = o->on_change, userdata = o->on_change_userdata;
+  } else if (auto *o = optionsOf<n8v_tabs_options>(node)) {
+    target = o->selected, onChange = o->on_change, userdata = o->on_change_userdata;
   } else if (auto *o = optionsOf<n8v_sidebar_options>(node)) {
     target = o->selected, onChange = o->on_change, userdata = o->on_change_userdata;
   } else {

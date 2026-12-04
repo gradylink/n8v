@@ -22,6 +22,7 @@ template <typename V> void visitFields(n8v_flex_options &o, V &v) {
   v.num(o.stick_to_bottom);
   v.ptr(o.on_hover);
   v.ptr(o.on_hover_userdata);
+  v.num(o.wrap);
 }
 
 template <typename V> void visitFields(n8v_panel_options &o, V &v) {
@@ -180,6 +181,15 @@ template <typename V> void visitFields(n8v_dropdown_options &o, V &v) {
   v.str(o.id);
 }
 
+template <typename V> void visitFields(n8v_tabs_options &o, V &v) {
+  v.strArray(o.items, o.item_count);
+  v.num(o.item_count);
+  v.ptr(o.selected);
+  v.ptr(o.on_change);
+  v.ptr(o.on_change_userdata);
+  v.str(o.id);
+}
+
 template <typename V> void visitFields(n8v_slider_options &o, V &v) {
   v.ptr(o.value);
   v.num(o.min);
@@ -237,6 +247,8 @@ template <typename V> void visitFields(n8v_image_options &o, V &v) {
   v.ptr(o.on_zoom_userdata);
   v.ptr(o.on_drag);
   v.ptr(o.on_drag_userdata);
+  v.num(o.fit);
+  v.num(o.upscale);
 }
 
 template <typename V> void visitFields(n8v_icon_options &o, V &v) {

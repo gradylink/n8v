@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <algorithm>
 #include <vector>
 
 namespace n8v::detail {
@@ -600,6 +601,7 @@ inline void openFlex(const FlexOptions &options) {
   c_opts.clip_vertical = options.clipVertical;
   c_opts.id = idStorage.empty() ? nullptr : idStorage.c_str();
   c_opts.stick_to_bottom = options.stickToBottom;
+  c_opts.wrap = options.wrap;
   if (options.onHover) callback_bridge::bridge(callback_bridge::boolChangeClosures, options.onHover, c_opts.on_hover, c_opts.on_hover_userdata);
   n8v_open_flex(c_opts);
 }
@@ -887,6 +889,23 @@ inline void dropdown(DropdownOptions options) {
   n8v_dropdown(c_opts);
 }
 
+inline void tabs(TabsOptions options) {
+  std::string idStorage(options.id);
+  std::vector<std::string> itemStorage(options.items.begin(), options.items.end());
+  std::vector<const char *> itemPtrs;
+  itemPtrs.reserve(itemStorage.size());
+  for (const std::string &item : itemStorage) itemPtrs.push_back(item.c_str());
+
+  n8v_tabs_options c_opts{};
+  c_opts.items = itemPtrs.data();
+  c_opts.item_count = itemPtrs.size();
+  c_opts.selected = options.selected;
+  c_opts.id = idStorage.empty() ? nullptr : idStorage.c_str();
+  if (options.onChange) callback_bridge::bridge(callback_bridge::intChangeClosures, std::move(options.onChange), c_opts.on_change, c_opts.on_change_userdata);
+
+  n8v_tabs(c_opts);
+}
+
 inline void slider(SliderOptions options) {
   std::string idStorage(options.id);
   n8v_slider_options c_opts{};
@@ -911,6 +930,8 @@ inline void image(ImageOptions options) {
   c_opts.width = toC(options.width);
   c_opts.height = toC(options.height);
   c_opts.rounding = toC(options.rounding);
+  c_opts.fit = options.fit == ImageFit::Contain ? N8V_IMAGE_FIT_CONTAIN : N8V_IMAGE_FIT_STRETCH;
+  c_opts.upscale = options.upscale;
   if (options.onClick) callback_bridge::bridge(callback_bridge::clickClosures, std::move(options.onClick), c_opts.on_click, c_opts.on_click_userdata);
   if (options.onClickAt) callback_bridge::bridge(callback_bridge::pointClosures, std::move(options.onClickAt), c_opts.on_click_at, c_opts.on_click_at_userdata);
   if (options.onZoom) callback_bridge::bridge(callback_bridge::zoomClosures, std::move(options.onZoom), c_opts.on_zoom, c_opts.on_zoom_userdata);
@@ -1071,6 +1092,9 @@ inline detail::RadioBuilder radio(RadioOptions options) { return detail::RadioBu
 inline void entry(EntryOptions options) { detail::entry(std::move(options)); }
 
 inline void dropdown(DropdownOptions options) { detail::dropdown(std::move(options)); }
+
+/** A row of tabs: a native tab bar where the platform has one. The chosen tab is *selected; draw its content yourself after it. */
+inline void tabs(TabsOptions options) { detail::tabs(std::move(options)); }
 
 inline void slider(SliderOptions options) { detail::slider(std::move(options)); }
 
@@ -1241,6 +1265,9 @@ inline void scrollToElement(std::string_view containerId, std::string_view eleme
   std::string elementStorage(elementId);
   n8v_scroll_to_element(containerStorage.c_str(), elementStorage.c_str(), paddingLeft, paddingTop);
 }
+
+/** Whether flexes with `.wrap` actually wrap in this backend; where they don't, lay the lines out yourself. */
+inline bool flexWrapSupported() { return n8v_flex_wrap_supported(); }
 
 /** Whether the pointer was over the flex/panel element with this id as of the last completed frame. */
 inline bool isHovered(std::string_view id) {

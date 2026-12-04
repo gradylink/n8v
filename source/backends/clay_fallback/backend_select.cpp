@@ -27,6 +27,10 @@
 #include "backends/native_winui3/winui3_tree_backend.hpp"
 #endif
 
+#ifdef _WIN32
+#include "core/crash_log.hpp"
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -114,6 +118,9 @@ std::unique_ptr<Backend> selectBackend() {
 #ifdef __EMSCRIPTEN__
   return detail::makeHtmlTreeBackend();
 #else
+#ifdef _WIN32
+  detail::installCrashHandlers();
+#endif
   const char *preferredBackend = std::getenv("N8V_BACKEND");
 
   const auto is = [&](const char *a, const char *b) { return preferredBackend && (std::strcmp(preferredBackend, a) == 0 || std::strcmp(preferredBackend, b) == 0); };
@@ -156,9 +163,31 @@ std::unique_ptr<Backend> selectBackend() {
 
 } // namespace
 
-Backend &activeBackend() {
+namespace {
+
+std::unique_ptr<Backend> &backendSlot() {
   static std::unique_ptr<Backend> backend = selectBackend();
-  return *backend;
+  return backend;
 }
+
+} // namespace
+
+Backend &activeBackend() { return *backendSlot(); }
+
+namespace detail {
+
+bool switchToBuiltInBackend() {
+#ifdef __EMSCRIPTEN__
+  return false;
+#else
+  std::unique_ptr<Backend> &slot = backendSlot();
+  if (!slot || slot->isBuiltIn() || !lzy_sdl2_lazy_is_available()) return false;
+  std::fprintf(stderr, "[n8v] the native backend could not start; using the built-in renderer\n");
+  slot = detail::makeSdl2Backend();
+  return slot != nullptr;
+#endif
+}
+
+} // namespace detail
 
 } // namespace n8v

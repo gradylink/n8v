@@ -242,6 +242,7 @@ void resetToggleFrameState();
 void resetRadioFrameState();
 void resetEntryFrameState();
 void resetDropdownFrameState();
+void resetTabsFrameState();
 void resetSliderFrameState();
 void resetImageFrameState();
 void resetSidebarFrameState();

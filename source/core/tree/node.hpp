@@ -31,7 +31,8 @@ struct Node {
     n8v_sidebar_divider_options,
     n8v_video_options,
     n8v_audio_options,
-    n8v_divider_options>;
+    n8v_divider_options,
+    n8v_tabs_options>;
 
   Props props;
   std::string_view label;

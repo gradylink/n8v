@@ -72,7 +72,11 @@ endfunction()
 
 if(NOT EMSCRIPTEN)
   if(NOT DEFINED _N8V_SDL2_INCLUDE_DIRS)
-    cl_add_dep(SDL2)
+    if(WIN32)
+      cl_add_dep(SDL2 SHARED)
+    else()
+      cl_add_dep(SDL2)
+    endif()
     get_target_property(_N8V_SDL2_INCLUDE_DIRS deps::SDL2 INTERFACE_INCLUDE_DIRECTORIES)
     if(NOT _N8V_SDL2_INCLUDE_DIRS)
       set(_N8V_SDL2_INCLUDE_DIRS "")
@@ -138,6 +142,13 @@ if(NOT EMSCRIPTEN)
       SDL_ShowMessageBox
       SDL_GetModState
       SDL_GetWindowFlags
+      SDL_GetWindowDisplayIndex
+      SDL_GetDisplayDPI
+      SDL_GetRendererOutputSize
+      SDL_RenderSetScale
+      SDL_RenderCopyF
+      SDL_SetWindowSize
+      SDL_SetWindowPosition
   )
   target_include_directories(sdl2_lazy PUBLIC ${_N8V_SDL2_INCLUDE_DIRS})
   if(TARGET sdl_headers_copy)
@@ -473,6 +484,7 @@ set(N8V_SOURCES
   source/core/widgets/toggle.cpp
   source/core/widgets/entry.cpp
   source/core/widgets/dropdown.cpp
+  source/core/widgets/tabs.cpp
   source/core/widgets/slider.cpp
   source/core/widgets/image.cpp
   source/core/widgets/video.cpp

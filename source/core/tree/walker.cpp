@@ -56,6 +56,7 @@ void emitNode(const PNode &node) {
                [&](const n8v_entry_options &o) { emit::entry(o, ordinal); },
                [&](const n8v_dropdown_options &o) { emit::dropdown(o, ordinal); },
                [&](const n8v_slider_options &o) { emit::slider(o, ordinal); },
+               [&](const n8v_tabs_options &o) { emit::tabs(o, ordinal); },
                [&](const n8v_image_options &o) { emit::image(o, ordinal); },
                [&](const n8v_video_options &o) { emit::video(o, ordinal); },
                [&](const n8v_audio_options &o) { emit::audio(o, ordinal); },

@@ -1,5 +1,6 @@
 #include "winui3_tree_backend.hpp"
 
+#include "core/crash_log.hpp"
 #include "core/dialogs/file_dialog.hpp"
 #include "core/dialogs/message_dialog.hpp"
 #include "core/entry_lines.hpp"
@@ -287,7 +288,16 @@ void trace(const char *what) {
 }
 
 struct N8VApp : mux::ApplicationT<N8VApp, mux::Markup::IXamlMetadataProvider> {
-  N8VApp() { trace("application constructor"); }
+  N8VApp() {
+    trace("application constructor");
+    UnhandledException([](auto &&, mux::UnhandledExceptionEventArgs const &args) {
+      const std::string message = winrt::to_string(args.Message());
+      char text[1200];
+      std::snprintf(text, sizeof text, "XAML exception 0x%08x: %s", (unsigned)args.Exception().value, message.c_str());
+      n8v::detail::logCrash(text);
+      args.Handled(true);
+    });
+  }
 
   void OnLaunched(mux::LaunchActivatedEventArgs const &) {
     trace("OnLaunched called");
@@ -392,7 +402,8 @@ enum class NativeKind {
   SidebarDivider,
   Video,
   Audio,
-  Divider
+  Divider,
+  Tabs
 };
 
 struct ChildContext {
@@ -443,6 +454,7 @@ struct NativeNode {
 
   bool floating = false;
   bool popupWantsOpen = false;
+  uint64_t serial = 0;
   bool stickyBottom = false;
   bool stickyAtBottom = true;
   double stickyLastMax = 0.0;
@@ -483,6 +495,7 @@ n8v_sizing sizingFor(const NativeNode &nn, bool horizontal) {
       [&](const n8v_sidebar_options &) { return growSizing(); },
       [&](const n8v_entry_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const n8v_dropdown_options &) { return horizontal ? growSizing() : fitSizing(); },
+      [&](const n8v_tabs_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const n8v_slider_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const auto &) { return fitSizing(); },
     },
@@ -884,6 +897,7 @@ public:
 
   void create(PNode &node) override {
     auto *nn = new NativeNode;
+    nn->serial = ++nextSerial_;
     nn->node = &node;
     node.handle = nn;
     onUi(
@@ -983,10 +997,10 @@ private:
   NativeNode &nativeOrRoot(PNode &node) { return node.parent ? *native(node) : root_; }
 
   static std::string nodeName(const NativeNode &nn) {
-    static const char *kinds[] = {"root",   "flex",     "panel",    "floating",        "sidebar",         "page",     "button",
-                                  "text",   "checkbox", "toggle",   "radio",           "entry",           "dropdown", "slider",
-                                  "image",  "icon",     "document", "sidebar section", "sidebar divider", "video",    "audio",
-                                  "divider"};
+    static const char *kinds[] = {"root",    "flex",     "panel",    "floating",        "sidebar",         "page",     "button",
+                                  "text",    "checkbox", "toggle",   "radio",           "entry",           "dropdown", "slider",
+                                  "image",   "icon",     "document", "sidebar section", "sidebar divider", "video",    "audio",
+                                  "divider", "tabs"};
     const size_t kind = (size_t)nn.kind();
     return kind < sizeof(kinds) / sizeof(kinds[0]) ? kinds[kind] : "node";
   }
@@ -1641,6 +1655,7 @@ private:
   NativeNode root_;
 
   std::unordered_set<PNode *> live_;
+  uint64_t nextSerial_ = 0;
   std::unordered_map<std::string, NativeNode *> byId_;
   std::unordered_set<std::string> hovered_;
   std::unordered_map<void *, NativeNode *> itemNodes_;
@@ -1873,6 +1888,16 @@ void WinUI3TreeBackend::build(NativeNode &nn) {
       if (index >= 0) userEvent(self, [index](PNode &p) { dispatch::select(p, index); });
     });
     finish(combo);
+    break;
+  }
+  case Kind::Tabs: {
+    muxc::SelectorBar bar;
+    bar.SelectionChanged([this, self](muxc::SelectorBar const &sender, auto &&) {
+      if (suppress_) return;
+      uint32_t index = 0;
+      if (sender.Items().IndexOf(sender.SelectedItem(), index)) userEvent(self, [index](PNode &p) { dispatch::select(p, (int)index); });
+    });
+    finish(bar);
     break;
   }
   case Kind::Slider: {
@@ -2412,9 +2437,12 @@ void WinUI3TreeBackend::applySidebar(NativeNode &nn, const n8v_sidebar_options &
   nn.titleText.Text(hs(title));
   nn.titleText.Visibility(title.empty() ? mux::Visibility::Collapsed : mux::Visibility::Visible);
   if (nn.nav.IsPaneToggleButtonVisible() != collapsible) nn.nav.IsPaneToggleButtonVisible(collapsible);
-  const auto displayMode = collapsible ? muxc::NavigationViewPaneDisplayMode::LeftCompact : muxc::NavigationViewPaneDisplayMode::Left;
-  if (nn.nav.PaneDisplayMode() != displayMode) nn.nav.PaneDisplayMode(displayMode);
-  if (nn.nav.IsPaneOpen() == collapsed) nn.nav.IsPaneOpen(!collapsed);
+  const auto displayMode = muxc::NavigationViewPaneDisplayMode::Left;
+  {
+    Quiet quiet(suppress_);
+    if (nn.nav.PaneDisplayMode() != displayMode) nn.nav.PaneDisplayMode(displayMode);
+    if (nn.nav.IsPaneOpen() == collapsed) nn.nav.IsPaneOpen(!collapsed);
+  }
   const double paneLength = o.width.mode == N8V_SIZING_FIXED ? o.width.value : 280.0;
   if (nn.nav.OpenPaneLength() != paneLength) nn.nav.OpenPaneLength(paneLength);
   if (nn.appliedCompact != (int)o.compact) {
@@ -2472,7 +2500,8 @@ void WinUI3TreeBackend::applyPage(NativeNode &nn, const n8v_page_options &o) {
     nn.appliedCompact = (int)compact;
   }
 
-  const bool collapsed = sidebarProps && sidebarProps->collapsed && *sidebarProps->collapsed;
+  const bool collapsed =
+    (sidebarProps && sidebarProps->collapsed && *sidebarProps->collapsed) || (sidebar && sidebar->collapsible && sidebar->nav && !sidebar->nav.IsPaneOpen());
   const double indent = collapsed ? 0.0 : std::max(0.0, (double)o.indent);
   if (indent != nn.appliedIndent) {
     item.Margin(mux::Thickness{indent, 0, 0, 0});
@@ -2558,6 +2587,26 @@ void WinUI3TreeBackend::apply(NativeNode &nn) {
         const int want = selected && *selected >= 0 && (size_t)*selected < o.item_count ? *selected : -1;
         if (!userPending(nn) && combo.SelectedIndex() != want) combo.SelectedIndex(want);
       },
+      [&](const n8v_tabs_options &o) {
+        auto bar = nn.widget.as<muxc::SelectorBar>();
+        std::string key;
+        for (size_t i = 0; i < o.item_count; ++i) key += std::string(o.items[i] ? o.items[i] : "") + '\n';
+        if (key != nn.lastItemsKey) {
+          bar.Items().Clear();
+          for (size_t i = 0; i < o.item_count; ++i) {
+            muxc::SelectorBarItem item;
+            item.Text(hs(o.items[i]));
+            bar.Items().Append(item);
+          }
+          nn.lastItemsKey = key;
+        }
+        const int *selected = std::get_if<int>(&pn.bound);
+        if (selected && *selected >= 0 && (size_t)*selected < o.item_count && !userPending(nn)) {
+          uint32_t shown = 0;
+          const bool has = bar.Items().IndexOf(bar.SelectedItem(), shown);
+          if (!has || (int)shown != *selected) bar.SelectedItem(bar.Items().GetAt((uint32_t)*selected));
+        }
+      },
       [&](const n8v_slider_options &o) {
         auto slider = nn.widget.as<muxc::Slider>();
         slider.Minimum(o.min);
@@ -2600,7 +2649,10 @@ void WinUI3TreeBackend::updatePercentSizes() {
 void WinUI3TreeBackend::updateFloating() {
   popoverOpen_ = false;
   if (!rootGrid_ || !rootGrid_.XamlRoot()) return;
-  for (PNode *pn : live_) {
+  std::vector<PNode *> ordered(live_.begin(), live_.end());
+  std::sort(ordered.begin(), ordered.end(), [this](PNode *a, PNode *b) { return native(*a)->serial < native(*b)->serial; });
+  bool openedBelow = false;
+  for (PNode *pn : ordered) {
     NativeNode &nn = *native(*pn);
     if (!nn.floating || !nn.parentNode || !nn.popup) continue;
     const auto *o = propsOf<n8v_floating_options>(*pn);
@@ -2663,6 +2715,11 @@ void WinUI3TreeBackend::updateFloating() {
     nn.popupWantsOpen = true;
     if (!nn.popup.IsOpen()) {
       Quiet quiet(suppress_);
+      nn.popup.IsOpen(true);
+      openedBelow = true;
+    } else if (openedBelow) {
+      Quiet quiet(suppress_);
+      nn.popup.IsOpen(false);
       nn.popup.IsOpen(true);
     }
   }

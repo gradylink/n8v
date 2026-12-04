@@ -44,6 +44,8 @@ struct Builder {
   int italicDepth = 0;
   int strikeDepth = 0;
   int codeSpanDepth = 0;
+  bool lineStart = true;
+  bool smallLine = false;
   std::vector<std::string> linkStack;
 
   struct PendingImage {
@@ -72,6 +74,8 @@ int enterBlock(MD_BLOCKTYPE type, void *detail, void *userdata) {
     break;
   }
   case MD_BLOCK_P: {
+    b.lineStart = true;
+    b.smallLine = false;
     if (b.listItemDepth == 0) {
       Block block{};
       block.kind = BlockKind::Paragraph;
@@ -270,6 +274,8 @@ int onText(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *userdata) 
   case MD_TEXT_BR:
   case MD_TEXT_SOFTBR: {
     if (!target->empty()) target->back().text += ' ';
+    b.lineStart = true;
+    b.smallLine = false;
     break;
   }
   case MD_TEXT_ENTITY: {
@@ -290,6 +296,13 @@ int onText(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *userdata) 
   default: {
     InlineRun run{};
     run.text.assign(view);
+    if (type == MD_TEXT_NORMAL && b.lineStart && b.codeSpanDepth == 0 && run.text.rfind("-# ", 0) == 0) {
+      run.text.erase(0, 3);
+      b.smallLine = true;
+    }
+    if (run.text.empty()) break;
+    b.lineStart = false;
+    run.small = b.smallLine;
     run.bold = b.boldDepth > 0;
     run.italic = b.italicDepth > 0;
     run.strikethrough = b.strikeDepth > 0;

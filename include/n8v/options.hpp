@@ -26,6 +26,8 @@ struct FlexOptions {
   bool stickToBottom = false;
   /** Invoked once when the pointer enters or leaves this element, with the new hover state. Requires `.id`. */
   std::function<void(bool)> onHover = {};
+  /** Horizontal only: lay the children out in lines, starting a new one when the next doesn't fit. A backend that can't wrap (see `flexWrapSupported()`) keeps them on one line. */
+  bool wrap = false;
 };
 
 struct PanelOptions {
@@ -126,6 +128,15 @@ struct RadioOptions {
   std::string_view id = {};
 };
 
+struct TabsOptions {
+  /** One label per tab. */
+  std::vector<std::string> items;
+  /** The chosen tab; updated when one is clicked. */
+  int *selected = nullptr;
+  std::function<void(int)> onChange = nullptr;
+  std::string_view id = {};
+};
+
 enum class Key {
   Up,
   Down,
@@ -179,6 +190,13 @@ enum class ImageSource {
   Rgba,
 };
 
+enum class ImageFit {
+  /** The image fills the box given by width and height. */
+  Stretch,
+  /** Keeps the image's proportions: width and height (where fixed) are limits, and the image takes the largest size with its own proportions that fits in them. The space it takes is the size it is drawn at. */
+  Contain,
+};
+
 struct ImageOptions {
   ImageSource source = ImageSource::Path;
   std::string path;
@@ -198,6 +216,9 @@ struct ImageOptions {
   std::function<void(float factor, float x, float y)> onZoom = nullptr;
   /** Dragging over the image, for panning: the change in position since the last call, in pixels (x right, y down). Where the toolkit can drag, a drag is not also a click. */
   std::function<void(float dx, float dy)> onDrag = nullptr;
+  ImageFit fit = ImageFit::Stretch;
+  /** With ImageFit::Contain, lets the image grow past its own size to fill the limits; otherwise it only shrinks. */
+  bool upscale = false;
 };
 
 struct VideoOptions {
@@ -211,7 +232,10 @@ struct VideoOptions {
   bool loop = false;
   bool muted = false;
   bool controls = true;
-  /** Keeps the player (and its position) across frames when the tree around it changes. */
+  /**
+   * Keeps the player across frames when the tree around it changes, even when the video moves to a different parent (into a
+   * fullscreen layout, say): a video with the same id as one that was just removed carries on from where it was.
+   */
   std::string id;
   /**
    * Adds a fullscreen button to the controls and calls this when it is pressed, with true to enter fullscreen and false to

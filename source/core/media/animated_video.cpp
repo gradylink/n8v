@@ -236,10 +236,12 @@ public:
 
     out.width = dw;
     out.height = dh;
-    out.rgba.resize((size_t)dw * (size_t)dh * 4);
+    const size_t bytes = (size_t)dw * (size_t)dh * 4;
+    out.rgba.resize(bytes + 64);
     uint8_t *dst[4] = {out.rgba.data(), nullptr, nullptr, nullptr};
     int dstStride[4] = {dw * 4, 0, 0, 0};
     sws_scale(sws_, frame_->data, frame_->linesize, 0, h, dst, dstStride);
+    out.rgba.resize(bytes);
     return true;
   }
 

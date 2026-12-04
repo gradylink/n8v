@@ -188,7 +188,12 @@ typedef struct n8v_flex_options {
   /** Fires on **both** hover enter/leave. Requires `id` to be set. */
   n8v_bool_change_fn on_hover;
   void *on_hover_userdata;
+  /** Lay a horizontal flex's children out in lines, wrapping to a new one when the next doesn't fit. Only where `n8v_flex_wrap_supported()`. */
+  bool wrap;
 } n8v_flex_options;
+
+/** Whether the active backend wraps flexes that ask for it (`wrap`); where it doesn't, the children stay on one line. */
+N8V_API bool n8v_flex_wrap_supported(void);
 
 /** Whether the pointer was over the element with this id as of the last completed frame. */
 N8V_API bool n8v_is_hovered(const char *id);
@@ -352,6 +357,16 @@ typedef struct n8v_dropdown_options {
   const char *id;
 } n8v_dropdown_options;
 
+/** A row of tabs (a native tab bar where the backend has one). `selected` is the chosen tab; the caller draws its content. */
+typedef struct n8v_tabs_options {
+  const char *const *items;
+  size_t item_count;
+  int *selected;
+  n8v_int_change_fn on_change;
+  void *on_change_userdata;
+  const char *id;
+} n8v_tabs_options;
+
 typedef struct n8v_slider_options {
   float *value;
   float min;
@@ -367,6 +382,13 @@ typedef enum n8v_image_source_kind {
   N8V_IMAGE_SOURCE_ENCODED,
   N8V_IMAGE_SOURCE_RGBA,
 } n8v_image_source_kind;
+
+typedef enum n8v_image_fit {
+  /** The image fills the box given by width and height (the default). */
+  N8V_IMAGE_FIT_STRETCH,
+  /** Keeps the image's proportions: the box becomes the largest one with them that fits within width and height. */
+  N8V_IMAGE_FIT_CONTAIN,
+} n8v_image_fit;
 
 typedef struct n8v_image_options {
   n8v_image_source_kind source_kind;
@@ -391,6 +413,10 @@ typedef struct n8v_image_options {
   /** Dragging over the image, with the change in position since the last call in pixels (x right, y down), for panning. Where the toolkit can drag, a drag is not also a click. */
   n8v_point_fn on_drag;
   void *on_drag_userdata;
+  /** How width and height are used: see n8v_image_fit. */
+  n8v_image_fit fit;
+  /** With N8V_IMAGE_FIT_CONTAIN, lets the image grow past its own size to fill the box; otherwise it only shrinks. */
+  bool upscale;
 } n8v_image_options;
 
 typedef struct n8v_video_options {
@@ -981,6 +1007,7 @@ N8V_API void _n8v_radio_commit(const char *label);
 
 N8V_API void n8v_entry(n8v_entry_options options);
 N8V_API void n8v_dropdown(n8v_dropdown_options options);
+N8V_API void n8v_tabs(n8v_tabs_options options);
 N8V_API void n8v_slider(n8v_slider_options options);
 N8V_API void n8v_image(n8v_image_options options);
 N8V_API void n8v_video(n8v_video_options options);

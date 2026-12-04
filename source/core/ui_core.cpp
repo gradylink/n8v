@@ -238,6 +238,7 @@ void n8v_begin_frame(void) {
   resetRadioFrameState();
   resetEntryFrameState();
   resetDropdownFrameState();
+  resetTabsFrameState();
   resetSliderFrameState();
   resetImageFrameState();
   resetSidebarFrameState();
@@ -340,6 +341,8 @@ void closeFlex() { Clay__CloseElement(); }
 } // namespace n8v::detail::emit
 
 extern "C" {
+
+bool n8v_flex_wrap_supported(void) { return n8v::activeBackend().supportsFlexWrap(); }
 
 bool n8v_is_hovered(const char *id) {
   if (!id || !*id) return false;

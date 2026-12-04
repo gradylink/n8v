@@ -12,6 +12,7 @@ struct InlineRun {
   bool italic = false;
   bool strikethrough = false;
   bool code = false;
+  bool small = false;
   std::string linkUrl; // empty if this run isn't a link
   std::string imageUrl;
   int imageSize = 0;

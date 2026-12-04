@@ -31,6 +31,7 @@ void n8v_ffi_set_radio_opts(const n8v_radio_options *opts) { _n8v_set_radio_opts
 
 void n8v_ffi_entry(const n8v_entry_options *options) { n8v_entry(*options); }
 void n8v_ffi_dropdown(const n8v_dropdown_options *options) { n8v_dropdown(*options); }
+void n8v_ffi_tabs(const n8v_tabs_options *options) { n8v_tabs(*options); }
 void n8v_ffi_slider(const n8v_slider_options *options) { n8v_slider(*options); }
 void n8v_ffi_image(const n8v_image_options *options) { n8v_image(*options); }
 void n8v_ffi_video(const n8v_video_options *options) { n8v_video(*options); }

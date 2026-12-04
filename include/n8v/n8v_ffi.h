@@ -29,6 +29,7 @@ N8V_API void n8v_ffi_string_buf_set(n8v_string_buf *buf, const char *text, size_
 
 N8V_API void n8v_ffi_entry(const n8v_entry_options *options);
 N8V_API void n8v_ffi_dropdown(const n8v_dropdown_options *options);
+N8V_API void n8v_ffi_tabs(const n8v_tabs_options *options);
 N8V_API void n8v_ffi_slider(const n8v_slider_options *options);
 N8V_API void n8v_ffi_image(const n8v_image_options *options);
 N8V_API void n8v_ffi_video(const n8v_video_options *options);

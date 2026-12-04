@@ -19,7 +19,13 @@ std::shared_ptr<FontAtlas> ensureAtlas(FontFamily family, bool bold, bool italic
   return atlas;
 }
 
+float scaleFactor = 1.0f;
+
 } // namespace
+
+float displayScale() { return scaleFactor; }
+
+void setDisplayScale(float scale) { scaleFactor = scale > 0.1f ? scale : 1.0f; }
 
 bool layoutLine(std::string_view utf8Text, FontFamily family, uint16_t pixelSize, bool bold, bool italic, LineLayoutResult &out) {
   std::shared_ptr<FontAtlas> atlas = ensureAtlas(family, bold, italic);
@@ -46,7 +52,7 @@ bool layoutLine(std::string_view utf8Text, FontFamily family, uint16_t pixelSize
   }
 
   float requestedPixelSize = pixelSize > 0 ? (float)pixelSize : 16.0f;
-  int bucket = std::clamp((int)std::lround(requestedPixelSize), 6, 256);
+  int bucket = std::clamp((int)std::lround(requestedPixelSize * scaleFactor), 6, 256);
   FontGeneration &gen = atlas->ensureGeneration(bucket, atlasCodepoints);
   float scale = requestedPixelSize / (float)gen.pixelSize;
 

@@ -1,9 +1,12 @@
 #include <n8v/n8v_c.h>
 
+#include "core/image_loader.hpp"
 #include "core/markdown/image_state.hpp"
 #include "core/tree/node.hpp"
 #include "core/ui_core_internal.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 #include <string_view>
@@ -338,6 +341,15 @@ void n8v_dropdown(n8v_dropdown_options options) {
   append(options);
 }
 
+void n8v_tabs(n8v_tabs_options options) {
+  std::vector<const char *> &items = itemArrays.emplace_back();
+  items.reserve(options.item_count);
+  for (size_t i = 0; i < options.item_count; ++i) items.push_back(own(options.items[i]));
+  options.items = items.data();
+  options.id = own(options.id);
+  append(options);
+}
+
 void n8v_slider(n8v_slider_options options) {
   options.id = own(options.id);
   append(options);
@@ -345,6 +357,19 @@ void n8v_slider(n8v_slider_options options) {
 
 void n8v_image(n8v_image_options options) {
   options.path = own(options.path);
+  if (options.fit == N8V_IMAGE_FIT_CONTAIN) {
+    const auto limit = [](const n8v_sizing &s) { return s.mode == N8V_SIZING_FIXED && s.value > 0.0f ? s.value : 0.0f; };
+    const float boxWidth = limit(options.width), boxHeight = limit(options.height);
+    const n8v::detail::DecodedImage *decoded = boxWidth > 0.0f || boxHeight > 0.0f ? n8v::detail::getOrDecodeImage(options) : nullptr;
+    if (decoded && decoded->width > 0 && decoded->height > 0) {
+      float scale = 1.0e9f;
+      if (boxWidth > 0.0f) scale = std::min(scale, boxWidth / (float)decoded->width);
+      if (boxHeight > 0.0f) scale = std::min(scale, boxHeight / (float)decoded->height);
+      if (!options.upscale) scale = std::min(scale, 1.0f);
+      options.width = n8v_sizing_fixed(std::max(1.0f, std::round((float)decoded->width * scale)));
+      options.height = n8v_sizing_fixed(std::max(1.0f, std::round((float)decoded->height * scale)));
+    }
+  }
   append(options);
 }
 

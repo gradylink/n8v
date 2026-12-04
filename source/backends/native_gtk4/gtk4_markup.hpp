@@ -67,6 +67,7 @@ inline void appendInlineRunsMarkup(std::string &out, const std::vector<markdown:
     } else if (link) {
       out += "<a href=\"" + escapeMarkup(run.linkUrl) + "\">";
     }
+    if (run.small) out += "<span size=\"smaller\" alpha=\"70%\">";
     if (run.bold) out += "<b>";
     if (run.italic) out += "<i>";
     if (run.strikethrough) out += "<s>";
@@ -76,6 +77,7 @@ inline void appendInlineRunsMarkup(std::string &out, const std::vector<markdown:
     if (run.strikethrough) out += "</s>";
     if (run.italic) out += "</i>";
     if (run.bold) out += "</b>";
+    if (run.small) out += "</span>";
     if (link) out += "</a>";
     if (styled) {
       if (style.background.a > 0.0f) out += "\u2009";

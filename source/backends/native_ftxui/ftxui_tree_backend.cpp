@@ -102,7 +102,8 @@ enum class Kind {
   SidebarDivider,
   Video,
   Audio,
-  Divider
+  Divider,
+  Tabs
 };
 
 struct NativeNode {
@@ -555,6 +556,8 @@ class FtxuiTreeBackend final : public Backend, public tree::TreeOps {
 public:
   ~FtxuiTreeBackend() override { shutdown(); }
 
+  bool supportsFlexWrap() const override { return true; }
+
   bool initialize(int, int, std::string_view) override {
     if (!tty::isTty(tty::kStdout) || !tty::isTty(tty::kStdin)) {
       std::fprintf(stderr, "[n8v] The terminal backend needs an interactive terminal.\n");
@@ -785,6 +788,9 @@ private:
     case Kind::Dropdown:
       e = renderDropdown(n);
       break;
+    case Kind::Tabs:
+      e = renderTabs(n);
+      break;
     case Kind::Slider:
       e = renderSlider(n);
       break;
@@ -823,6 +829,7 @@ private:
     case Kind::Toggle:
     case Kind::Radio:
     case Kind::Dropdown:
+    case Kind::Tabs:
     case Kind::Slider:
     case Kind::Image:
     case Kind::Icon:
@@ -874,7 +881,8 @@ private:
     return nullptr;
   }
 
-  ui::Element renderKidsBox(NativeNode &n, n8v_direction direction, uint16_t gap = 0, n8v_align hAlign = N8V_ALIGN_START, n8v_align vAlign = N8V_ALIGN_START) {
+  ui::Element
+  renderKidsBox(NativeNode &n, n8v_direction direction, uint16_t gap = 0, n8v_align hAlign = N8V_ALIGN_START, n8v_align vAlign = N8V_ALIGN_START, bool wrap = false) {
     const bool horizontal = direction == N8V_DIRECTION_HORIZONTAL;
     const n8v_align mainAlign = horizontal ? hAlign : vAlign;
     const n8v_align crossAlign = horizontal ? vAlign : hAlign;
@@ -890,6 +898,11 @@ private:
       if (crossAlign != N8V_ALIGN_START && !(crossSize && hasGrow(*crossSize))) {
         e = std::make_shared<CrossAlignNode>(std::move(e), horizontal, crossAlign == N8V_ALIGN_CENTER);
       }
+      if (wrap && horizontal) {
+        if (gapCells > 0) e = ui::hbox({std::move(e), ui::emptyElement() | ui::size(ui::WIDTH, ui::EQUAL, gapCells)});
+        items.push_back(std::move(e));
+        continue;
+      }
       if (gapCells > 0 && !items.empty()) items.push_back(ui::emptyElement() | ui::size(horizontal ? ui::WIDTH : ui::HEIGHT, ui::EQUAL, gapCells));
       items.push_back(std::move(e));
     }
@@ -897,6 +910,7 @@ private:
       items.insert(items.begin(), ui::filler());
       if (mainAlign == N8V_ALIGN_CENTER) items.push_back(ui::filler());
     }
+    if (wrap && horizontal) return ui::hflow(std::move(items));
     return horizontal ? ui::hbox(std::move(items)) : ui::vbox(std::move(items));
   }
 
@@ -939,7 +953,7 @@ private:
   ui::Element renderFlex(NativeNode &n) {
     const auto &o = *propsOf<n8v_flex_options>(*n.node);
     if (o.clip_vertical || o.clip_horizontal) registerScroller(n);
-    ui::Element e = padded(renderKidsBox(n, o.direction, o.gap, o.h_align, o.v_align), o.padding);
+    ui::Element e = padded(renderKidsBox(n, o.direction, o.gap, o.h_align, o.v_align, o.wrap), o.padding);
     e = scrollable(std::move(e), n, o.clip_vertical, o.clip_horizontal);
     e = sized(std::move(e), o.width, ui::WIDTH);
     return sized(std::move(e), o.height, ui::HEIGHT);
@@ -1171,6 +1185,24 @@ private:
     if (focused_ == &n) bar = std::move(bar) | ui::color(ui::Color::Blue);
     focusables_.push_back(&n);
     return ui::hbox({ui::text("["), std::move(bar), ui::text("]")});
+  }
+
+  ui::Element renderTabs(NativeNode &n) {
+    const auto &o = *propsOf<n8v_tabs_options>(*n.node);
+    const int selected = o.selected ? *o.selected : -1;
+    n.itemBoxes.assign(o.item_count, ui::Box{});
+    ui::Elements row;
+    for (size_t i = 0; i < o.item_count; ++i) {
+      ui::Element tab = ui::text(" " + std::string(o.items[i] ? o.items[i] : "") + " ") | ui::reflect(n.itemBoxes[i]);
+      if ((int)i == selected) tab = std::move(tab) | ui::bold | ui::underlined;
+      else tab = std::move(tab) | ui::dim;
+      if (i) row.push_back(ui::text(" "));
+      row.push_back(std::move(tab));
+    }
+    ui::Element bar = ui::hbox(std::move(row));
+    focusables_.push_back(&n);
+    if (focused_ == &n) bar = std::move(bar) | ui::inverted;
+    return bar;
   }
 
   ui::Element renderDropdown(NativeNode &n) {
@@ -1610,6 +1642,13 @@ private:
       } else return false;
       return true;
     }
+    if (n.kind() == Kind::Tabs) {
+      const auto &o = *propsOf<n8v_tabs_options>(*n.node);
+      const int count = (int)o.item_count;
+      const int now = o.selected ? *o.selected : 0;
+      if (event == ui::Event::ArrowRight && count) return dispatch::select(*n.node, std::min(count - 1, now + 1)), true;
+      if (event == ui::Event::ArrowLeft && count) return dispatch::select(*n.node, std::max(0, now - 1)), true;
+    }
     if (n.kind() == Kind::Slider) {
       if (event == ui::Event::ArrowRight) return nudgeSlider(n, 1), true;
       if (event == ui::Event::ArrowLeft) return nudgeSlider(n, -1), true;
@@ -1838,6 +1877,10 @@ private:
       break;
     case Kind::Radio:
       dispatch::select(*target->node, 0);
+      break;
+    case Kind::Tabs:
+      for (size_t i = 0; i < target->itemBoxes.size(); ++i)
+        if (inside(target->itemBoxes[i], m.x, m.y)) dispatch::select(*target->node, (int)i);
       break;
     case Kind::Entry:
       placeEntryCursor(*target, m.x, m.y);

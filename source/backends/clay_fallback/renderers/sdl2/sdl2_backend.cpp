@@ -11,6 +11,8 @@
 
 #include <SDL2/SDL_video.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -30,20 +32,33 @@ bool Sdl2Backend::initialize(int width, int height, std::string_view title) {
     return false;
   }
 
+  Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+#ifndef _WIN32
   SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
   SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
-  window_ =
-    SDL_CreateWindow(std::string(title).c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL);
+  windowFlags |= SDL_WINDOW_OPENGL;
+#endif
+  window_ = SDL_CreateWindow(std::string(title).c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
   if (!window_) {
     std::fprintf(stderr, "[n8v] SDL_CreateWindow failed: %s\n", SDL_GetError());
     return false;
   }
 
-  renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-  if (!renderer_) {
-    std::fprintf(stderr, "[n8v] SDL_CreateRenderer failed: %s\n", SDL_GetError());
-    return false;
+  for (const Uint32 flags : {(Uint32)(SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC), (Uint32)SDL_RENDERER_ACCELERATED, (Uint32)SDL_RENDERER_SOFTWARE}) {
+    renderer_ = SDL_CreateRenderer(window_, -1, flags);
+    if (renderer_) break;
+    std::fprintf(stderr, "[n8v] SDL_CreateRenderer failed (%u): %s\n", (unsigned)flags, SDL_GetError());
   }
+  if (!renderer_) return false;
+
+  pixelRatio_ = pixelRatioOf();
+  const float scale = displayScaleOf();
+  const float windowUnits = scale / pixelRatio_;
+  if (windowUnits != 1.0f) {
+    SDL_SetWindowSize(window_, (int)std::lround(width * windowUnits), (int)std::lround(height * windowUnits));
+    SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+  }
+  applyScale(scale);
 
   SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
 
@@ -52,15 +67,68 @@ bool Sdl2Backend::initialize(int width, int height, std::string_view title) {
   return true;
 }
 
+float Sdl2Backend::pixelRatioOf() const {
+  int windowWidth = 0, windowHeight = 0, outputWidth = 0, outputHeight = 0;
+  SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
+  if (renderer_) SDL_GetRendererOutputSize(renderer_, &outputWidth, &outputHeight);
+  if (windowWidth <= 0 || outputWidth <= 0) return 1.0f;
+  return std::max(1.0f, (float)outputWidth / (float)windowWidth);
+}
+
+float Sdl2Backend::displayScaleOf() const {
+  if (const char *forced = std::getenv("N8V_SCALE")) {
+    const float value = (float)std::atof(forced);
+    if (value >= 0.25f && value <= 8.0f) return value;
+  }
+  if (pixelRatio_ > 1.01f) return pixelRatio_;
+#ifdef _WIN32
+  const int display = SDL_GetWindowDisplayIndex(window_);
+  float diagonal = 0.0f, horizontal = 0.0f, vertical = 0.0f;
+  if (display >= 0 && SDL_GetDisplayDPI(display, &diagonal, &horizontal, &vertical) == 0 && horizontal > 0.0f) return std::min(4.0f, std::max(1.0f, horizontal / 96.0f));
+  return 1.0f;
+#else
+  float factor = 1.0f;
+  for (const char *name : {"GDK_SCALE", "QT_SCALE_FACTOR"}) {
+    if (const char *text = std::getenv(name)) {
+      const float value = (float)std::atof(text);
+      if (value >= 0.25f && value <= 8.0f) {
+        factor = value;
+        break;
+      }
+    }
+  }
+  if (const char *text = std::getenv("GDK_DPI_SCALE")) {
+    const float value = (float)std::atof(text);
+    if (value >= 0.25f && value <= 8.0f) factor *= value;
+  }
+  return factor;
+#endif
+}
+
+void Sdl2Backend::applyScale(float scale) {
+  const float ratio = pixelRatioOf();
+  if (renderer_ && std::fabs(scale - scale_) < 0.01f && std::fabs(ratio - pixelRatio_) < 0.01f && scale_ == displayScale()) return;
+  scale_ = scale;
+  pixelRatio_ = ratio;
+  setDisplayScale(scale);
+  if (renderer_) SDL_RenderSetScale(renderer_, scale, scale);
+}
+
 bool Sdl2Backend::pumpEvents() {
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     switch (event.type) {
     case SDL_QUIT:
       return false;
+    case SDL_WINDOWEVENT:
+      if (event.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED || event.window.event == SDL_WINDOWEVENT_MOVED) {
+        pixelRatio_ = pixelRatioOf();
+        applyScale(displayScaleOf());
+      }
+      break;
     case SDL_MOUSEMOTION:
-      pointerX_ = (float)event.motion.x;
-      pointerY_ = (float)event.motion.y;
+      pointerX_ = (float)event.motion.x * windowToLayout();
+      pointerY_ = (float)event.motion.y * windowToLayout();
       break;
     case SDL_MOUSEBUTTONDOWN:
       if (event.button.button == SDL_BUTTON_LEFT) {
@@ -101,7 +169,7 @@ bool Sdl2Backend::pumpEvents() {
 Clay_Dimensions Sdl2Backend::windowSize() const {
   int width = 0, height = 0;
   SDL_GetWindowSize(window_, &width, &height);
-  return {(float)width, (float)height};
+  return {(float)width * windowToLayout(), (float)height * windowToLayout()};
 }
 
 Clay_Dimensions Sdl2Backend::measureText(std::string_view text, FontFamily family, uint16_t fontSize, bool bold, bool italic) const {
@@ -247,7 +315,6 @@ void Sdl2Backend::present(Clay_RenderCommandArray commands) {
       if (border.color.a > 0.0f) {
         const int sides = (left > 0) + (right > 0) + (top > 0) + (bottom > 0);
         if (sides == 1) {
-          // A single edge (a sidebar's divider, say) is a plain bar, not an outline.
           if (left > 0) drawFilledRect(Clay_BoundingBox{box.x, box.y, left, box.height}, border.color);
           else if (right > 0) drawFilledRect(Clay_BoundingBox{box.x + box.width - right, box.y, right, box.height}, border.color);
           else if (top > 0) drawFilledRect(Clay_BoundingBox{box.x, box.y, box.width, top}, border.color);
@@ -310,6 +377,7 @@ void Sdl2Backend::setCursor(CursorKind cursor) {
 }
 
 void Sdl2Backend::shutdown() {
+  FontManager::cleanup();
   for (auto &[source, texture] : imageTextures_) SDL_DestroyTexture(texture);
   imageTextures_.clear();
   for (auto &[key, texture] : emojiTextures_) SDL_DestroyTexture(texture);

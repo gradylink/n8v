@@ -85,7 +85,7 @@ void entry(const n8v_entry_options &options, int ordinal) {
     displayText = maskedBuffer;
   } else if (hasValue) {
     displayText = *shadow;
-  } else if (!floatingLabelStyle) {
+  } else if (!floatingLabelStyle && !placeholderView.empty()) {
     displayText = placeholderView;
   } else {
     displayText = " ";

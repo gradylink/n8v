@@ -28,6 +28,9 @@ struct LineLayoutResult {
   float width = 0, height = 0;
 };
 
+float displayScale();
+void setDisplayScale(float scale);
+
 bool layoutLine(std::string_view utf8Text, FontFamily family, uint16_t pixelSize, bool bold, bool italic, LineLayoutResult &out);
 
 Clay_Dimensions measureLine(std::string_view utf8Text, FontFamily family, uint16_t pixelSize, bool bold, bool italic);

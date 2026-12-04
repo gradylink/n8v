@@ -54,7 +54,11 @@ void n8v_string_buf_free(n8v_string_buf *buf) {
 
 const char *n8v_string_buf_cstr(const n8v_string_buf *buf) { return (buf && buf->data) ? buf->data : ""; }
 
-bool n8v_initialize(int width, int height, const char *title) { return n8v::activeBackend().initialize(width, height, n8v::detail::ui_internal::toView(title)); }
+bool n8v_initialize(int width, int height, const char *title) {
+  const std::string_view name = n8v::detail::ui_internal::toView(title);
+  if (n8v::activeBackend().initialize(width, height, name)) return true;
+  return n8v::detail::switchToBuiltInBackend() && n8v::activeBackend().initialize(width, height, name);
+}
 
 bool n8v_pump_events(void) {
   const bool keepOpen = n8v::activeBackend().pumpEvents();

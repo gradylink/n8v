@@ -22,6 +22,7 @@ struct FontGeneration;
 class Sdl2Backend final : public Backend {
 public:
   ~Sdl2Backend() override { shutdown(); }
+  bool isBuiltIn() const override { return true; }
 
   bool initialize(int width, int height, std::string_view title) override;
   bool pumpEvents() override;
@@ -147,6 +148,12 @@ private:
 
   SDL_Window *window_ = nullptr;
   SDL_Renderer *renderer_ = nullptr;
+  float scale_ = 1.0f;
+  float pixelRatio_ = 1.0f;
+  float pixelRatioOf() const;
+  float displayScaleOf() const;
+  void applyScale(float scale);
+  float windowToLayout() const { return pixelRatio_ / scale_; }
   float pointerX_ = 0.0f, pointerY_ = 0.0f;
   bool pointerDown_ = false;
   SDL_Cursor *defaultCursor_ = nullptr;

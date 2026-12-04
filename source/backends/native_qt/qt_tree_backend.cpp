@@ -70,6 +70,7 @@
 #include <QSlider>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QTabBar>
 #include <QTextDocument>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -256,6 +257,62 @@ private:
   std::chrono::steady_clock::time_point deadline_;
   bool armed_ = false, fired_ = false, quit_ = false;
   std::thread thread_;
+};
+
+class N8VFlowLayout final : public QBoxLayout {
+public:
+  explicit N8VFlowLayout(QWidget *parent) : QBoxLayout(LeftToRight, parent) {}
+
+  bool hasHeightForWidth() const override { return true; }
+  int heightForWidth(int width) const override { return lay(QRect(0, 0, width, 0), true); }
+  QSize sizeHint() const override {
+    QSize size;
+    int n = 0;
+    for (int i = 0; i < count(); ++i) {
+      QLayoutItem *item = itemAt(i);
+      if (item->isEmpty()) continue;
+      const QSize hint = item->sizeHint();
+      size.setWidth(size.width() + hint.width() + (n++ ? spacing() : 0));
+      size.setHeight(qMax(size.height(), hint.height()));
+    }
+    const QMargins m = contentsMargins();
+    return size + QSize(m.left() + m.right(), m.top() + m.bottom());
+  }
+  QSize minimumSize() const override {
+    QSize size;
+    for (int i = 0; i < count(); ++i) {
+      QLayoutItem *item = itemAt(i);
+      if (item->isEmpty()) continue;
+      size = size.expandedTo(item->minimumSize());
+    }
+    const QMargins m = contentsMargins();
+    return size + QSize(m.left() + m.right(), m.top() + m.bottom());
+  }
+  void setGeometry(const QRect &rect) override {
+    QLayout::setGeometry(rect);
+    lay(rect, false);
+  }
+
+private:
+  int lay(const QRect &rect, bool measureOnly) const {
+    const QMargins m = contentsMargins();
+    const QRect area = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom());
+    int x = area.x(), y = area.y(), lineHeight = 0;
+    for (int i = 0; i < count(); ++i) {
+      QLayoutItem *item = itemAt(i);
+      if (item->isEmpty()) continue;
+      const QSize hint = item->sizeHint();
+      if (x > area.x() && x + hint.width() > area.right() + 1) {
+        x = area.x();
+        y += lineHeight + spacing();
+        lineHeight = 0;
+      }
+      if (!measureOnly) item->setGeometry(QRect(QPoint(x, y), hint));
+      x += hint.width() + spacing();
+      lineHeight = qMax(lineHeight, hint.height());
+    }
+    return y + lineHeight - rect.y() + m.bottom();
+  }
 };
 
 class N8VButton final : public QPushButton {
@@ -697,7 +754,8 @@ enum class NativeKind {
   SidebarDivider,
   Video,
   Audio,
-  Divider
+  Divider,
+  Tabs
 };
 
 struct NativeNode {
@@ -791,6 +849,7 @@ n8v_sizing sizingFor(const NativeNode &nn, bool horizontal) {
         return o.multiline && nn.entryHeight > 0 ? n8v_sizing_fixed((float)nn.entryHeight) : fitSizing();
       },
       [&](const n8v_dropdown_options &) { return horizontal ? growSizing() : fitSizing(); },
+      [&](const n8v_tabs_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const n8v_slider_options &) { return horizontal ? growSizing() : fitSizing(); },
       [&](const auto &) { return fitSizing(); },
     },
@@ -862,6 +921,8 @@ QPixmap pixmapFromDecoded(const DecodedImage *image) {
 class QtTreeBackend final : public Backend, public tree::TreeOps {
 public:
   ~QtTreeBackend() override { shutdown(); }
+
+  bool supportsFlexWrap() const override { return true; }
 
   bool initialize(int width, int height, std::string_view title) override {
     static int argc = 0;
@@ -1488,6 +1549,8 @@ BoundValue QtTreeBackend::readWidget(NativeNode &nn) {
     return static_cast<QLineEdit *>(nn.widget)->text().toStdString();
   case Kind::Dropdown:
     return static_cast<QComboBox *>(nn.widget)->currentIndex();
+  case Kind::Tabs:
+    return static_cast<QTabBar *>(nn.widget)->currentIndex();
   case Kind::Slider:
     return (float)static_cast<QSlider *>(nn.widget)->value();
   case Kind::Sidebar: {
@@ -1563,6 +1626,7 @@ void QtTreeBackend::pollNative() {
     case Kind::Radio:
     case Kind::Entry:
     case Kind::Dropdown:
+    case Kind::Tabs:
     case Kind::Slider:
     case Kind::Sidebar:
       break;
@@ -1604,6 +1668,7 @@ void QtTreeBackend::pollNative() {
       dispatch::setText(*pn, std::get<std::string>(current));
       break;
     case Kind::Dropdown:
+    case Kind::Tabs:
       if (std::get<int>(current) >= 0) dispatch::select(*pn, std::get<int>(current));
       break;
     case Kind::Slider: {
@@ -1830,7 +1895,9 @@ void QtTreeBackend::build(NativeNode &nn) {
   case Kind::Flex:
   case Kind::Floating: {
     auto *box = new QWidget();
-    nn.layout = new QBoxLayout(QBoxLayout::TopToBottom, box);
+    const auto *flex = propsOf<n8v_flex_options>(pn);
+    if (flex && flex->wrap && flex->direction == N8V_DIRECTION_HORIZONTAL) nn.layout = new N8VFlowLayout(box);
+    else nn.layout = new QBoxLayout(QBoxLayout::TopToBottom, box);
     nn.layout->setContentsMargins(0, 0, 0, 0);
     nn.layout->setSpacing(0);
     nn.outer = nn.content = box;
@@ -1890,6 +1957,14 @@ void QtTreeBackend::build(NativeNode &nn) {
   case Kind::Dropdown:
     nn.outer = nn.widget = new QComboBox();
     break;
+  case Kind::Tabs: {
+    auto *bar = new QTabBar();
+    bar->setExpanding(false);
+    bar->setDrawBase(true);
+    bar->setFocusPolicy(Qt::TabFocus);
+    nn.outer = nn.widget = bar;
+    break;
+  }
   case Kind::Slider: {
     auto *slider = new QSlider(Qt::Horizontal);
     slider->setRange(0, kSliderSteps);
@@ -2360,6 +2435,18 @@ void QtTreeBackend::apply(NativeNode &nn) {
         const int *selected = std::get_if<int>(&pn.bound);
         const int want = selected && *selected >= 0 && (size_t)*selected < o.item_count ? *selected : -1;
         if (combo->currentIndex() != want) combo->setCurrentIndex(want);
+      },
+      [&](const n8v_tabs_options &o) {
+        auto *bar = static_cast<QTabBar *>(nn.widget);
+        std::string key;
+        for (size_t i = 0; i < o.item_count; ++i) key += std::string(o.items[i] ? o.items[i] : "") + '\n';
+        if (key != nn.lastItemsKey) {
+          while (bar->count() > 0) bar->removeTab(0);
+          for (size_t i = 0; i < o.item_count; ++i) bar->addTab(qstr(o.items[i]));
+          nn.lastItemsKey = key;
+        }
+        const int *selected = std::get_if<int>(&pn.bound);
+        if (selected && *selected >= 0 && (size_t)*selected < o.item_count && bar->currentIndex() != *selected) bar->setCurrentIndex(*selected);
       },
       [&](const n8v_slider_options &o) {
         auto *slider = static_cast<QSlider *>(nn.widget);
