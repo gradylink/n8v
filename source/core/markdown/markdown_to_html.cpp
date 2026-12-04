@@ -129,7 +129,7 @@ void appendImage(std::string &out, const InlineRun &run, const HtmlOptions &opti
     escapeInto(out, run.text);
     return;
   }
-  if (options.flavor == HtmlFlavor::Browser) {
+  if (options.flavor == HtmlFlavor::Browser && !options.imageResolver) {
     source = run.imageUrl;
   } else if (options.imageResolver) {
     source = options.imageResolver(run.imageUrl);

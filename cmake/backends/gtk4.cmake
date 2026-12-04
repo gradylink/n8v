@@ -20,7 +20,7 @@ if(N8V_BACKEND_GTK4)
       set(_N8V_GTK4_INCLUDE_DIRS "")
     endif()
 
-    lzy_add_wrapper(gtk4_lazy
+    n8v_add_wrapper(gtk4_lazy
       LIBRARY_NAMES
         "libgtk-4.so.1"
         "libgtk-4.so"
@@ -31,7 +31,7 @@ if(N8V_BACKEND_GTK4)
     )
     target_include_directories(gtk4_lazy PUBLIC ${_N8V_GTK4_INCLUDE_DIRS})
 
-    lzy_add_wrapper(gobject_lazy
+    n8v_add_wrapper(gobject_lazy
       LIBRARY_NAMES
         "libgobject-2.0.so.0"
         "libgobject-2.0.so"
@@ -53,7 +53,7 @@ if(N8V_BACKEND_GTK4)
     )
     target_include_directories(gobject_lazy PUBLIC ${_N8V_GTK4_INCLUDE_DIRS})
 
-    lzy_add_wrapper(glib_lazy
+    n8v_add_wrapper(glib_lazy
       LIBRARY_NAMES
         "libglib-2.0.so.0"
         "libglib-2.0.so"
@@ -79,7 +79,7 @@ if(N8V_BACKEND_GTK4)
     )
     target_include_directories(glib_lazy PUBLIC ${_N8V_GTK4_INCLUDE_DIRS})
 
-    lzy_add_wrapper(pango_lazy
+    n8v_add_wrapper(pango_lazy
       LIBRARY_NAMES
         "libpango-1.0.so.0"
         "libpango-1.0.so"
@@ -101,7 +101,7 @@ if(N8V_BACKEND_GTK4)
     )
     target_include_directories(pango_lazy PUBLIC ${_N8V_GTK4_INCLUDE_DIRS})
 
-    lzy_add_wrapper(gio_lazy
+    n8v_add_wrapper(gio_lazy
       LIBRARY_NAMES
         "libgio-2.0.so.0"
         "libgio-2.0.so"
@@ -134,7 +134,7 @@ if(N8V_BACKEND_GTK4)
         set(_N8V_ADWAITA_INCLUDE_DIRS "")
       endif()
 
-      lzy_add_wrapper(adwaita_lazy
+      n8v_add_wrapper(adwaita_lazy
         LIBRARY_NAMES
           "libadwaita-1.so.0"
           "libadwaita-1.so"

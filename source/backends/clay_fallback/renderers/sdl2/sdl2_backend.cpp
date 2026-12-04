@@ -148,8 +148,16 @@ bool Sdl2Backend::pumpEvents() {
         ctrlWheelZoom += event.wheel.preciseY;
         break;
       }
-      pendingScrollDelta_.x += (float)event.wheel.x * WheelScrollScale;
-      pendingScrollDelta_.y += (float)event.wheel.y * WheelScrollScale;
+      {
+        float x = event.wheel.preciseX, y = event.wheel.preciseY;
+        if (x == 0.0f && y == 0.0f) {
+          x = (float)event.wheel.x;
+          y = (float)event.wheel.y;
+        }
+        const bool notches = x == std::round(x) && y == std::round(y);
+        pendingScrollDelta_.x += x * (notches ? WheelScrollScale : 1.0f);
+        pendingScrollDelta_.y += y * (notches ? WheelScrollScale : 1.0f);
+      }
       break;
     case SDL_TEXTINPUT:
       if (entry_.value) insertAtCursor(event.text.text);

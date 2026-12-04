@@ -15,7 +15,7 @@ if(N8V_BACKEND_QT)
     get_target_property(_N8V_QT6GUI_INCLUDE_DIRS Qt6::Gui INTERFACE_INCLUDE_DIRECTORIES)
     get_target_property(_N8V_QT6CORE_INCLUDE_DIRS Qt6::Core INTERFACE_INCLUDE_DIRECTORIES)
 
-    lzy_add_wrapper(qt6widgets_lazy
+    n8v_add_wrapper(qt6widgets_lazy
       LIBRARY_NAMES
         "libQt6Widgets.so.6"
         "libQt6Widgets.so"
@@ -28,7 +28,7 @@ if(N8V_BACKEND_QT)
     target_include_directories(qt6widgets_lazy PUBLIC ${_N8V_QT6WIDGETS_INCLUDE_DIRS})
     target_compile_definitions(qt6widgets_lazy PUBLIC QT_WIDGETS_LIB QT_GUI_LIB QT_CORE_LIB)
 
-    lzy_add_wrapper(qt6gui_lazy
+    n8v_add_wrapper(qt6gui_lazy
       LIBRARY_NAMES
         "libQt6Gui.so.6"
         "libQt6Gui.so"
@@ -39,7 +39,7 @@ if(N8V_BACKEND_QT)
     )
     target_include_directories(qt6gui_lazy PUBLIC ${_N8V_QT6GUI_INCLUDE_DIRS})
 
-    lzy_add_wrapper(qt6core_lazy
+    n8v_add_wrapper(qt6core_lazy
       LIBRARY_NAMES
         "libQt6Core.so.6"
         "libQt6Core.so"
@@ -59,7 +59,7 @@ if(N8V_BACKEND_QT)
       get_target_property(_N8V_QT6MM_INCLUDE_DIRS Qt6::Multimedia INTERFACE_INCLUDE_DIRECTORIES)
       get_target_property(_N8V_QT6MMW_INCLUDE_DIRS Qt6::MultimediaWidgets INTERFACE_INCLUDE_DIRECTORIES)
 
-      lzy_add_wrapper(qt6multimedia_lazy
+      n8v_add_wrapper(qt6multimedia_lazy
         LIBRARY_NAMES
           "libQt6Multimedia.so.6"
           "libQt6Multimedia.so"
@@ -70,7 +70,7 @@ if(N8V_BACKEND_QT)
       )
       target_include_directories(qt6multimedia_lazy PUBLIC ${_N8V_QT6MM_INCLUDE_DIRS})
 
-      lzy_add_wrapper(qt6multimediawidgets_lazy
+      n8v_add_wrapper(qt6multimediawidgets_lazy
         LIBRARY_NAMES
           "libQt6MultimediaWidgets.so.6"
           "libQt6MultimediaWidgets.so"

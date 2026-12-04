@@ -18,7 +18,7 @@ else()
     find_library(_N8V_DBUS_SO NAMES dbus-1)
     if(_N8V_DBUS_FOUND AND _N8V_DBUS_SO)
       set(N8V_HAVE_DBUS TRUE)
-      lzy_add_wrapper(dbus_lazy
+      n8v_add_wrapper(dbus_lazy
         LIBRARY_NAMES
           "libdbus-1.so.3"
           "libdbus-1.so"

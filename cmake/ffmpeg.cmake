@@ -63,7 +63,8 @@ if(N8V_FFMPEG AND NOT EMSCRIPTEN)
     foreach(_lib IN LISTS _N8V_FFMPEG_LIBS)
       string(REGEX MATCH "^[0-9]+" _major "${_N8V_PC_${_lib}_VERSION}")
       set(_prefix "${_N8V_FFMPEG_PFX_${_lib}}")
-      lzy_add_wrapper(n8v_${_lib}_lazy
+      n8v_add_wrapper(n8v_${_lib}_lazy
+        LINK ${_N8V_PC_${_lib}_LINK_LIBRARIES}
         LIBRARY_NAMES
           "lib${_lib}.so.${_major}"
           "lib${_lib}.${_major}.dylib"

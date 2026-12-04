@@ -54,6 +54,14 @@
 - (BOOL)isFlipped {
   return YES;
 }
+- (NSView *)hitTest:(NSPoint)point {
+  if (NSView *hit = [super hitTest:point]) return hit;
+  if (self.hidden) return nil;
+  const NSPoint local = [self convertPoint:point fromView:self.superview];
+  for (NSView *child in self.subviews.reverseObjectEnumerator)
+    if (NSView *hit = [child hitTest:local]) return hit;
+  return nil;
+}
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
   if (onLayout) self.needsLayout = YES;
@@ -354,49 +362,6 @@
 }
 @end
 
-@interface N8VCollapseObserver : NSObject {
-@public
-  std::function<void(bool)> fn;
-}
-@end
-
-@implementation N8VCollapseObserver
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-  (void)keyPath;
-  (void)change;
-  (void)context;
-  if (fn) fn([(NSSplitViewItem *)object isCollapsed]);
-}
-@end
-
-@interface N8VToolbarDelegate : NSObject <NSToolbarDelegate> {
-@public
-  std::vector<NSToolbarItemIdentifier> identifiers;
-  std::function<NSToolbarItem *(NSToolbarItemIdentifier)> makeItem;
-}
-@end
-
-@implementation N8VToolbarDelegate
-- (NSArray<NSToolbarItemIdentifier> *)identifierList {
-  NSMutableArray *list = [NSMutableArray array];
-  for (NSToolbarItemIdentifier identifier : identifiers) [list addObject:identifier];
-  return list;
-}
-- (NSArray<NSToolbarItemIdentifier> *)toolbarDefaultItemIdentifiers:(NSToolbar *)toolbar {
-  (void)toolbar;
-  return [self identifierList];
-}
-- (NSArray<NSToolbarItemIdentifier> *)toolbarAllowedItemIdentifiers:(NSToolbar *)toolbar {
-  (void)toolbar;
-  return [self identifierList];
-}
-- (NSToolbarItem *)toolbar:(NSToolbar *)toolbar itemForItemIdentifier:(NSToolbarItemIdentifier)identifier willBeInsertedIntoToolbar:(BOOL)flag {
-  (void)toolbar;
-  (void)flag;
-  return makeItem ? makeItem(identifier) : nil;
-}
-@end
-
 @interface N8VAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate> {
 @public
   std::function<void()> onQuit;
@@ -436,6 +401,9 @@ constexpr CGFloat kSidebarDefaultWidth = 220.0;
 constexpr CGFloat kSidebarMinWidth = 160.0;
 constexpr CGFloat kSidebarMaxWidth = 400.0;
 constexpr CGFloat kHeaderButtonSize = 28.0;
+constexpr CGFloat kCollapsedSidebarWidth = 72.0;
+constexpr CGFloat kCollapsedRowHeight = 60.0;
+constexpr CGFloat kCollapsedImageSize = 40.0;
 constexpr CGFloat kStickyBottomEpsilon = 24.0;
 constexpr CGFloat kMultilineInset = 4.0;
 constexpr std::chrono::milliseconds kScrollSettleTime{50};
@@ -650,7 +618,8 @@ struct NativeNode {
 
   NSSplitViewController *split = nil;
   NSSplitViewItem *sidebarItem = nil;
-  N8VCollapseObserver *collapseObserver = nil;
+  NSButton *collapseButton = nil;
+  NSTextField *titleLabel = nil;
   N8VBoxView *sidebarPanel = nil;
   NSButton *headerButtons[2] = {nil, nil};
   NSTableView *table = nil;
@@ -659,6 +628,8 @@ struct NativeNode {
   N8VBoxView *contentArea = nil;
   std::vector<NativeNode *> rows;
   CGFloat appliedWidth = -1;
+  CGFloat expandedWidth = 0;
+  bool shownCollapsed = false;
   bool windowLevel = false;
 
   AVPlayer *player = nil;
@@ -821,11 +792,13 @@ public:
       root_.outer = rootView_;
       root_.content = rootView_;
 
-      clickMonitor_ = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskKeyDown
-                                                            handler:^NSEvent *(NSEvent *event) {
-                                                              onLocalEvent(event);
-                                                              return event;
-                                                            }];
+      window_.acceptsMouseMovedEvents = YES;
+      clickMonitor_ = [NSEvent
+        addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskKeyDown | NSEventMaskMouseMoved | NSEventMaskScrollWheel
+                                     handler:^NSEvent *(NSEvent *event) {
+                                       onLocalEvent(event);
+                                       return event;
+                                     }];
 
       [window_ center];
       [window_ makeKeyAndOrderFront:nil];
@@ -929,6 +902,7 @@ public:
       [rootView_ layoutSubtreeIfNeeded];
     }
     updateMedia();
+    refreshHover();
     resolvePendingScrolls();
     resolvePendingFocus();
     if (++frames_ == 30 && std::getenv("N8V_COCOA_DUMP")) dumpView(rootView_, 0);
@@ -1066,7 +1040,11 @@ public:
     live_.erase(&node);
     resync_.erase(&node);
     stopMedia(*nn);
-    if (nn->tracking && nn->trackedView) [nn->trackedView removeTrackingArea:nn->tracking];
+    if (nn->tracking && nn->trackedView) {
+      trackedNodes_.erase((__bridge const void *)nn->trackedView);
+      [nn->trackedView removeTrackingArea:nn->tracking];
+    }
+    hoverNodes_.erase(&node);
     if (nn->kind() == Kind::Page) [nn->content removeFromSuperview];
     else [nn->outer removeFromSuperview];
     if (nn->scroll) forgetScrollObserver(*nn);
@@ -1074,12 +1052,9 @@ public:
       nn->table.delegate = nil;
       nn->table.dataSource = nil;
     }
-    if (nn->collapseObserver) [nn->sidebarItem removeObserver:nn->collapseObserver forKeyPath:@"collapsed"];
     if (chromeSidebar_ == &node) {
       chromeSidebar_ = nullptr;
       chromeDirty_ = true;
-      toolbarKey_.clear();
-      if (window_) window_.toolbar = nil;
     }
     delete nn;
     node.handle = nullptr;
@@ -1141,6 +1116,13 @@ private:
   void unregisterId(NativeNode &nn);
   void setHover(PNode *node, bool hovered);
   void onLocalEvent(NSEvent *event);
+  void refreshHover();
+  bool floatsAtRoot(NativeNode &parent, NativeNode &child) {
+    const auto *o = propsOf<n8v_floating_options>(*child.node);
+    return parent.kind() == Kind::Root || parent.kind() == Kind::Sidebar || !parent.content || (o && (o->keep_on_screen || o->scrim));
+  }
+  std::unordered_map<const void *, PNode *> trackedNodes_;
+  std::unordered_set<PNode *> hoverNodes_;
 
   void layoutAll();
   NSSize measure(NativeNode &nn, CGFloat maxWidth);
@@ -1161,6 +1143,7 @@ private:
   void updateWindowChrome();
   void layoutFloating();
   void orderRootSubviews();
+  void raiseFloating(NativeNode &parent, NativeNode &kid);
   CGFloat multilineHeight(NativeNode &nn);
 
   void snapshot(const char *path) {
@@ -1220,9 +1203,6 @@ private:
   bool suppressSelection_ = false;
   bool chromeDirty_ = true;
   PNode *chromeSidebar_ = nullptr;
-  std::string toolbarKey_;
-  N8VToolbarDelegate *toolbarDelegate_ = nil;
-  NSMutableArray *toolbarTargets_ = nil;
   int settleFrames_ = 0;
   int frames_ = 0;
 
@@ -1300,6 +1280,10 @@ void CocoaTreeBackend::buildMenu() {
 
 void CocoaTreeBackend::onLocalEvent(NSEvent *event) {
   if (event.window != window_) return;
+  if (event.type == NSEventTypeMouseMoved || event.type == NSEventTypeScrollWheel) {
+    refreshHover();
+    return;
+  }
   const bool escape = event.type == NSEventTypeKeyDown && event.keyCode == 53;
   if (event.type == NSEventTypeKeyDown && !escape) return;
   NSView *under = escape ? nil : [rootView_ hitTest:[rootView_ convertPoint:event.locationInWindow fromView:nil]];
@@ -1329,7 +1313,7 @@ void CocoaTreeBackend::attach(NativeNode &parent, NativeNode &child) {
     return;
   }
   if (child.floating) {
-    [rootView_ addSubview:child.outer];
+    [(floatsAtRoot(parent, child) ? rootView_ : parent.content) addSubview:child.outer];
     return;
   }
   NSView *into = parent.kind() == Kind::Root ? rootView_ : parent.content;
@@ -1384,7 +1368,7 @@ void CocoaTreeBackend::watchScroll(NativeNode &nn) {
                                                                 object:clip
                                                                  queue:nil
                                                             usingBlock:^(NSNotification *) {
-                                                              if (self->stickyBottom && self->scroll) {
+                                                              if (self->stickyBottom && self->scroll && !inLayout_) {
                                                                 const NSRect view = self->scroll.contentView.bounds;
                                                                 self->stickyAtBottom = NSMaxY(view) >= self->content.frame.size.height - kStickyBottomEpsilon;
                                                               }
@@ -1420,6 +1404,7 @@ void CocoaTreeBackend::registerId(NativeNode &nn) {
   NSView *view = nn.kind() == Kind::Page ? nil : nn.outer;
   const bool want = view && (!wanted.empty() || (flex && flex->on_hover));
   if (nn.tracking && (!want || nn.trackedView != view)) {
+    trackedNodes_.erase((__bridge const void *)nn.trackedView);
     [nn.trackedView removeTrackingArea:nn.tracking];
     nn.tracking = nil;
     nn.trackedView = nil;
@@ -1428,7 +1413,7 @@ void CocoaTreeBackend::registerId(NativeNode &nn) {
     if (!nn.hoverOwner) {
       nn.hoverOwner = [N8VHoverOwner new];
       PNode *node = nn.node;
-      nn.hoverOwner->fn = [this, node](bool hovered) { setHover(node, hovered); };
+      nn.hoverOwner->fn = [this](bool) { refreshHover(); };
     }
     nn.tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
                                                options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
@@ -1436,7 +1421,28 @@ void CocoaTreeBackend::registerId(NativeNode &nn) {
                                               userInfo:nil];
     [view addTrackingArea:nn.tracking];
     nn.trackedView = view;
+    trackedNodes_[(__bridge const void *)view] = nn.node;
   }
+}
+
+void CocoaTreeBackend::refreshHover() {
+  std::unordered_set<PNode *> now;
+  if (window_ && window_.isKeyWindow) {
+    const NSPoint point = window_.mouseLocationOutsideOfEventStream;
+    NSView *frame = window_.contentView.superview;
+    NSView *hit = NSPointInRect(point, window_.contentView.frame) ? [frame hitTest:point] : nil;
+    for (NSView *view = hit; view; view = view.superview) {
+      auto found = trackedNodes_.find((__bridge const void *)view);
+      if (found != trackedNodes_.end() && isLive(found->second)) now.insert(found->second);
+    }
+  }
+  if (now == hoverNodes_) return;
+  const std::unordered_set<PNode *> before = std::move(hoverNodes_);
+  hoverNodes_ = now;
+  for (PNode *pn : before)
+    if (!now.count(pn)) setHover(pn, false);
+  for (PNode *pn : now)
+    if (!before.count(pn)) setHover(pn, true);
 }
 
 void CocoaTreeBackend::setHover(PNode *node, bool hovered) {
@@ -1578,7 +1584,7 @@ void CocoaTreeBackend::build(NativeNode &nn) {
     NSTextStorage *storage = [NSTextStorage new];
     NSLayoutManager *layout = [NSLayoutManager new];
     NSTextContainer *container = [[NSTextContainer alloc] initWithSize:NSMakeSize(kUnbounded, kUnbounded)];
-    container.lineFragmentPadding = 0;
+    container.lineFragmentPadding = 2;
     [layout addTextContainer:container];
     [storage addLayoutManager:layout];
     N8VTextView *text = [[N8VTextView alloc] initWithFrame:NSZeroRect textContainer:container];
@@ -1794,24 +1800,27 @@ void CocoaTreeBackend::buildSidebar(NativeNode &nn) {
 
   nn.split = [NSSplitViewController new];
   nn.split.splitView.vertical = YES;
-  nn.collapseObserver = [N8VCollapseObserver new];
-  nn.collapseObserver->fn = [this, pn](bool collapsed) {
-    if (!isLive(pn)) return;
-    const auto *o = propsOf<n8v_sidebar_options>(*pn);
-    if (!o || !o->collapsed || *o->collapsed == collapsed) return;
-    *o->collapsed = collapsed;
-    if (o->on_collapse) o->on_collapse(collapsed, o->on_collapse_userdata);
-    layoutDirty_ = true;
-    settleFrames_ = kSettleFrames;
-  };
+  nn.collapseButton = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"sidebar.left" accessibilityDescription:@"Toggle Sidebar"]
+                                         target:nil
+                                         action:@selector(fire:)];
+  nn.collapseButton.bezelStyle = NSBezelStyleAccessoryBarAction;
+  nn.collapseButton.showsBorderOnlyWhileMouseInside = YES;
+  nn.collapseButton.imagePosition = NSImageOnly;
+  nn.collapseButton.target = target(nn, [this, pn](id) { toggleSidebar(pn); });
+  nn.collapseButton.hidden = YES;
+  [nn.sidebarPanel addSubview:nn.collapseButton];
+
+  nn.titleLabel = [NSTextField labelWithString:@""];
+  nn.titleLabel.font = [NSFont systemFontOfSize:NSFont.systemFontSize weight:NSFontWeightSemibold];
+  nn.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+  [nn.sidebarPanel addSubview:nn.titleLabel];
+
   setSplitItems(nn);
   nn.outer = nn.split.view;
 }
 
 void CocoaTreeBackend::setSplitItems(NativeNode &nn) {
-  const bool collapsed = nn.sidebarItem && nn.sidebarItem.collapsed;
-  const CGFloat width = nn.sidebarItem && !collapsed ? nn.sidebarPanel.frame.size.width : 0;
-  if (nn.sidebarItem) [nn.sidebarItem removeObserver:nn.collapseObserver forKeyPath:@"collapsed"];
+  const CGFloat width = nn.sidebarItem ? nn.sidebarPanel.frame.size.width : 0;
   for (NSSplitViewItem *item in [nn.split.splitViewItems copy]) [nn.split removeSplitViewItem:item];
 
   NSViewController *sidebarController = [NSViewController new];
@@ -1821,7 +1830,7 @@ void CocoaTreeBackend::setSplitItems(NativeNode &nn) {
   nn.sidebarItem = nn.windowLevel ? [NSSplitViewItem sidebarWithViewController:sidebarController] : [NSSplitViewItem contentListWithViewController:sidebarController];
   nn.sidebarItem.minimumThickness = kSidebarMinWidth;
   nn.sidebarItem.maximumThickness = kSidebarMaxWidth;
-  nn.sidebarItem.collapsed = collapsed;
+  nn.sidebarItem.canCollapse = NO;
   NSSplitViewItem *contentItem = [NSSplitViewItem splitViewItemWithViewController:contentController];
   if (@available(macOS 26.0, *)) {
     nn.sidebarItem.automaticallyAdjustsSafeAreaInsets = nn.windowLevel;
@@ -1830,14 +1839,9 @@ void CocoaTreeBackend::setSplitItems(NativeNode &nn) {
   nn.split.splitView.dividerStyle = NSSplitViewDividerStyleThin;
   [nn.split addSplitViewItem:nn.sidebarItem];
   [nn.split addSplitViewItem:contentItem];
-  [nn.sidebarItem addObserver:nn.collapseObserver forKeyPath:@"collapsed" options:NSKeyValueObservingOptionNew context:nullptr];
-  if (const auto *o = propsOf<n8v_sidebar_options>(*nn.node)) applySidebar(nn, *o);
+  if (width > kCollapsedSidebarWidth && !nn.shownCollapsed) nn.expandedWidth = width;
   nn.appliedWidth = -1;
-  if (width > 0) {
-    [nn.split.splitView layoutSubtreeIfNeeded];
-    [nn.split.splitView setPosition:width ofDividerAtIndex:0];
-    nn.appliedWidth = width;
-  }
+  if (const auto *o = propsOf<n8v_sidebar_options>(*nn.node)) applySidebar(nn, *o);
 }
 
 void CocoaTreeBackend::pressHeaderButton(PNode *pn, int right) {
@@ -1851,10 +1855,13 @@ void CocoaTreeBackend::pressHeaderButton(PNode *pn, int right) {
 
 void CocoaTreeBackend::toggleSidebar(PNode *pn) {
   if (!isLive(pn)) return;
-  NativeNode &nn = *native(*pn);
   const auto *o = propsOf<n8v_sidebar_options>(*pn);
   if (!o || !o->collapsed) return;
-  nn.sidebarItem.animator.collapsed = !nn.sidebarItem.collapsed;
+  *o->collapsed = !*o->collapsed;
+  if (o->on_collapse) o->on_collapse(*o->collapsed, o->on_collapse_userdata);
+  if (!isLive(pn)) return;
+  applySidebar(*native(*pn), *o);
+  settleFrames_ = kSettleFrames;
 }
 
 void CocoaTreeBackend::apply(NativeNode &nn) {
@@ -2203,23 +2210,82 @@ void CocoaTreeBackend::applyDocument(NativeNode &nn, const n8v_document_options 
   markdown::HtmlOptions html;
   html.flavor = markdown::HtmlFlavor::Browser;
   html.linkStyler = markdown::makeLinkStyler(o.link_style, o.link_style_userdata);
-  if (o.image_resolver) html.imageResolver = [&o](const std::string &src) { return markdown::lookupImage(o.image_state, src); };
+  std::vector<std::string> imagePaths;
+  html.imageResolver = [&o, &imagePaths](const std::string &src) -> std::string {
+    std::string path = o.image_resolver ? markdown::lookupImage(o.image_state, src) : std::string();
+    if (path.empty() && src.find("://") == std::string::npos) path = src;
+    if (path.empty()) return {};
+    imagePaths.push_back(path);
+    return "n8v-image:" + std::to_string(imagePaths.size() - 1);
+  };
   html.defaultImageHeight = (int)std::lround(NSFont.systemFontSize * 1.5);
   NSColor *window = [NSColor.windowBackgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
   if (window) html.backdrop = {(float)(window.redComponent * 255), (float)(window.greenComponent * 255), (float)(window.blueComponent * 255), 255.0f};
 
+  const std::string body = markdown::toHtml(*cached.document, html);
+  struct Picture {
+    size_t path;
+    CGFloat height;
+  };
+  std::vector<Picture> pictures;
+  for (size_t at = body.find("<img "); at != std::string::npos; at = body.find("<img ", at + 1)) {
+    const size_t end = body.find('>', at);
+    const size_t height = body.find(" height=\"", at);
+    const size_t src = body.find("src=\"n8v-image:", at);
+    pictures.push_back({src < end ? (size_t)std::atoi(body.c_str() + src + 15) : 0, height < end ? (CGFloat)std::atoi(body.c_str() + height + 9) : 0});
+  }
   std::string page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>"
                      "body{font-family:-apple-system,system-ui,sans-serif;font-size:" +
                      std::to_string((int)NSFont.systemFontSize) + "px;color:" + fg + ";margin:0}" + "a{color:" + link +
                      "}pre,code{font-family:ui-monospace,Menlo,monospace}"
+                     "p,ul,ol,blockquote,pre,h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5em}"
                      "</style></head><body>" +
-                     markdown::toHtml(*cached.document, html) + "</body></html>";
+                     body + "</body></html>";
   NSData *data = [NSData dataWithBytes:page.data() length:page.size()];
   NSDictionary *options = @{NSDocumentTypeDocumentOption : NSHTMLTextDocumentType, NSCharacterEncodingDocumentOption : @(NSUTF8StringEncoding)};
   NSMutableAttributedString *content = [[NSMutableAttributedString alloc] initWithData:data options:options documentAttributes:nil error:nil];
   if (!content) content = [[NSMutableAttributedString alloc] initWithString:nsstr(o.markdown)];
   while (content.length > 0 && [[NSCharacterSet newlineCharacterSet] characterIsMember:[content.string characterAtIndex:content.length - 1]])
     [content deleteCharactersInRange:NSMakeRange(content.length - 1, 1)];
+  __block size_t imageIndex = 0;
+  const CGFloat capHeight = [NSFont systemFontOfSize:NSFont.systemFontSize].capHeight;
+  [content enumerateAttribute:NSAttachmentAttributeName
+                      inRange:NSMakeRange(0, content.length)
+                      options:0
+                   usingBlock:^(NSTextAttachment *attachment, NSRange, BOOL *) {
+                     if (!attachment || imageIndex >= pictures.size()) return;
+                     const Picture picture = pictures[imageIndex++];
+                     if (picture.path >= imagePaths.size()) return;
+                     n8v_image_options source{};
+                     source.source_kind = N8V_IMAGE_SOURCE_PATH;
+                     source.path = imagePaths[picture.path].c_str();
+                     const DecodedImage *decoded = getOrDecodeImage(source);
+                     if (!decoded) return;
+                     const CGFloat wanted = picture.height > 0 ? picture.height : decoded->height;
+                     const NSSize natural = NSMakeSize(decoded->width, decoded->height);
+                     const CGFloat scale = window_ ? window_.backingScaleFactor : 2.0;
+                     const int pixelsH = std::max(1, (int)std::lround(wanted * scale));
+                     const int pixelsW = std::max(1, (int)std::lround(natural.width * pixelsH / natural.height));
+                     const DecodedImage *fitted = pixelsH < decoded->height ? getOrScaleImage(decoded, pixelsW, pixelsH) : decoded;
+                     attachment.fileWrapper = nil;
+                     attachment.image = imageFromDecoded(fitted, NSMakeSize(std::round(natural.width * wanted / natural.height), wanted));
+                     const CGFloat width = std::round(natural.width * wanted / natural.height);
+                     attachment.bounds = NSMakeRect(0, std::round((capHeight - wanted) / 2), width, wanted);
+                   }];
+  if (content.length > 0) {
+    auto trimSpacing = [&](NSUInteger at, bool first) {
+      NSRange range;
+      NSParagraphStyle *style = [content attribute:NSParagraphStyleAttributeName atIndex:at effectiveRange:&range];
+      if (!style) return;
+      NSMutableParagraphStyle *trimmed = [style mutableCopy];
+      if (first) trimmed.paragraphSpacingBefore = 0;
+      else trimmed.paragraphSpacing = 0;
+      const NSRange paragraph = [content.string paragraphRangeForRange:NSMakeRange(at, 0)];
+      [content addAttribute:NSParagraphStyleAttributeName value:trimmed range:NSIntersectionRange(range, paragraph)];
+    };
+    trimSpacing(0, true);
+    trimSpacing(content.length - 1, false);
+  }
   [text.textStorage setAttributedString:content];
   text.linkTextAttributes = @{NSForegroundColorAttributeName : NSColor.linkColor, NSCursorAttributeName : NSCursor.pointingHandCursor};
 }
@@ -2273,11 +2339,11 @@ void CocoaTreeBackend::updateMedia() {
 }
 
 void CocoaTreeBackend::applySidebar(NativeNode &nn, const n8v_sidebar_options &o) {
-  nn.sidebarItem.canCollapse = o.collapsed != nullptr;
   const bool collapsed = o.collapsed && *o.collapsed;
-  if (nn.sidebarItem.collapsed != collapsed) {
-    if (nn.outer.window) nn.sidebarItem.animator.collapsed = collapsed;
-    else nn.sidebarItem.collapsed = collapsed;
+  if (collapsed != nn.shownCollapsed) {
+    if (collapsed && nn.sidebarPanel.frame.size.width > kCollapsedSidebarWidth) nn.expandedWidth = nn.sidebarPanel.frame.size.width;
+    nn.shownCollapsed = collapsed;
+    nn.appliedWidth = -1;
   }
   CGFloat minWidth = o.min_width > 0.0f ? (CGFloat)o.min_width : kSidebarMinWidth;
   CGFloat maxWidth = o.max_width > 0.0f ? (CGFloat)o.max_width : kSidebarMaxWidth;
@@ -2285,13 +2351,18 @@ void CocoaTreeBackend::applySidebar(NativeNode &nn, const n8v_sidebar_options &o
     minWidth = std::min(minWidth, (CGFloat)o.width.value);
     maxWidth = std::max(maxWidth, (CGFloat)o.width.value);
   }
+  if (collapsed) minWidth = maxWidth = kCollapsedSidebarWidth;
   nn.sidebarItem.minimumThickness = minWidth;
   nn.sidebarItem.maximumThickness = std::max(minWidth, maxWidth);
 
+  nn.collapseButton.hidden = !o.collapsed;
+  nn.titleLabel.stringValue = nsstr(o.title);
+  nn.titleLabel.hidden = !hasText(o.title) || collapsed;
+  nn.collapseButton.toolTip = collapsed ? @"Expand" : @"Collapse";
   for (int right = 0; right < 2; ++right) {
     const n8v_sidebar_button &b = right ? o.right_button : o.left_button;
     NSButton *button = nn.headerButtons[right];
-    button.hidden = !hasText(b.icon) || nn.windowLevel;
+    button.hidden = !hasText(b.icon) || collapsed || (right && o.collapsed);
     if (!hasText(b.icon)) continue;
     button.image = iconImage(b.icon, kDefaultIconSize, false);
     button.toolTip = hasText(b.tooltip) ? nsstr(b.tooltip) : nil;
@@ -2305,7 +2376,6 @@ void CocoaTreeBackend::reloadSidebar(NativeNode &sidebar) {
   if (!sidebar.table) return;
   sidebar.rows.clear();
   const auto *o = sidebar.node ? propsOf<n8v_sidebar_options>(*sidebar.node) : nullptr;
-  if (o && hasText(o->title)) sidebar.rows.push_back(nullptr);
   for (NativeNode *kid : sidebar.kids)
     if (isSidebarRow(kid->kind())) sidebar.rows.push_back(kid);
   suppressSelection_ = true;
@@ -2348,8 +2418,9 @@ void CocoaTreeBackend::onSidebarSelection(NativeNode &sidebar) {
 CGFloat CocoaTreeBackend::sidebarRowHeight(NativeNode &sidebar, NSInteger row) {
   if (row < 0 || (size_t)row >= sidebar.rows.size()) return 24;
   NativeNode *kid = sidebar.rows[(size_t)row];
-  if (!kid || kid->kind() == Kind::SidebarSection) return 26;
+  if (!kid || kid->kind() == Kind::SidebarSection) return sidebar.shownCollapsed ? 8 : 26;
   if (kid->kind() == Kind::SidebarDivider) return 9;
+  if (sidebar.shownCollapsed) return kCollapsedRowHeight;
   const auto *o = propsOf<n8v_sidebar_options>(*sidebar.node);
   const bool compact = o && o->compact;
   const auto *page = propsOf<n8v_page_options>(*kid->node);
@@ -2373,6 +2444,7 @@ NSView *CocoaTreeBackend::sidebarRowView(NativeNode &sidebar, NSTableView *table
     [view addSubview:line];
     return view;
   }
+  if (sidebar.shownCollapsed && kidPtr && kidPtr->kind() == Kind::SidebarSection) return [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
   if (!kidPtr || kidPtr->kind() == Kind::SidebarSection) {
     const auto *section = kidPtr ? propsOf<n8v_sidebar_section_options>(*kidPtr->node) : nullptr;
     const auto *o = propsOf<n8v_sidebar_options>(*sidebar.node);
@@ -2401,10 +2473,12 @@ NSView *CocoaTreeBackend::sidebarRowView(NativeNode &sidebar, NSTableView *table
   NSImage *image = nil;
   CGFloat imageSize = 20;
   const bool hasIcon = hasText(o->icon);
+  const bool collapsed = sidebar.shownCollapsed;
   if (hasIcon) {
-    image = iconImage(o->icon, kDefaultIconSize, false);
+    image = iconImage(o->icon, collapsed ? 24 : kDefaultIconSize, false);
+    if (collapsed) imageSize = 28;
   } else if (hasText(o->image)) {
-    const int points = o->image_size > 0.0f ? std::max(8, (int)std::lround(o->image_size)) : (compact ? 18 : 24);
+    const int points = collapsed ? (int)kCollapsedImageSize : o->image_size > 0.0f ? std::max(8, (int)std::lround(o->image_size)) : (compact ? 18 : 24);
     const CGFloat scale = table.window ? table.window.backingScaleFactor : 2.0;
     n8v_image_options imageOptions{};
     imageOptions.source_kind = N8V_IMAGE_SOURCE_PATH;
@@ -2417,6 +2491,24 @@ NSView *CocoaTreeBackend::sidebarRowView(NativeNode &sidebar, NSTableView *table
       image = imageFromDecoded(baked, NSMakeSize(baked->width / scale, baked->height / scale));
       imageSize = points;
     }
+  }
+
+  if (collapsed) {
+    cell.toolTip = nsstr(name);
+    if (o->notify) {
+      N8VBadgeView *dot = [[N8VBadgeView alloc] initWithFrame:NSMakeRect(0, std::floor((height - 6) / 2), 6, 6)];
+      dot.text = @"";
+      [cell addSubview:dot];
+    }
+    if (image) {
+      NSImageView *iv = [NSImageView imageViewWithImage:image];
+      iv.imageScaling = NSImageScaleProportionallyDown;
+      iv.frame = NSMakeRect(std::floor((width - imageSize) / 2), std::floor((height - imageSize) / 2), imageSize, imageSize);
+      iv.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
+      [cell addSubview:iv];
+      cell.imageView = iv;
+    }
+    return cell;
   }
 
   CGFloat x = 2 + std::max<CGFloat>(0, (CGFloat)o->indent);
@@ -2498,69 +2590,6 @@ void CocoaTreeBackend::updateWindowChrome() {
     window_.titleVisibility = NSWindowTitleVisible;
   }
 
-  const auto *o = sidebar ? propsOf<n8v_sidebar_options>(*sidebar->node) : nullptr;
-  std::vector<NSToolbarItemIdentifier> ids;
-  std::string key;
-  if (o) {
-    if (o->collapsed) {
-      ids.push_back(@"n8v.sidebar");
-      key += "sidebar;";
-    }
-    if (hasText(o->left_button.icon)) {
-      ids.push_back(@"n8v.left");
-      key += std::string("left:") + o->left_button.icon + ";";
-    }
-    if (hasText(o->right_button.icon)) {
-      ids.push_back(NSToolbarFlexibleSpaceItemIdentifier);
-      ids.push_back(@"n8v.right");
-      key += std::string("right:") + o->right_button.icon + ";";
-    }
-    if (!ids.empty()) ids.push_back(@"n8v.tracking");
-  }
-  if (key == toolbarKey_ && (window_.toolbar != nil) == !ids.empty()) return;
-  toolbarKey_ = key;
-  if (ids.empty()) {
-    window_.toolbar = nil;
-    toolbarDelegate_ = nil;
-    return;
-  }
-  PNode *pn = sidebar->node;
-  NSSplitView *splitView = sidebar->split.splitView;
-  toolbarDelegate_ = [N8VToolbarDelegate new];
-  toolbarDelegate_->identifiers = ids;
-  toolbarDelegate_->makeItem = [this, pn, splitView](NSToolbarItemIdentifier identifier) -> NSToolbarItem * {
-    if ([identifier isEqualToString:@"n8v.tracking"])
-      return [NSTrackingSeparatorToolbarItem trackingSeparatorToolbarItemWithIdentifier:identifier splitView:splitView dividerIndex:0];
-    if (!isLive(pn)) return nil;
-    const auto *opts = propsOf<n8v_sidebar_options>(*pn);
-    NSToolbarItem *item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
-    item.action = @selector(fire:);
-    item.bordered = YES;
-    N8VTarget *t = [N8VTarget new];
-    if ([identifier isEqualToString:@"n8v.sidebar"]) {
-      item.image = [NSImage imageWithSystemSymbolName:@"sidebar.left" accessibilityDescription:@"Toggle Sidebar"];
-      item.label = @"Sidebar";
-      item.toolTip = @"Hide or show the sidebar";
-      t->fn = [this, pn](id) { toggleSidebar(pn); };
-    } else {
-      const int right = [identifier isEqualToString:@"n8v.right"] ? 1 : 0;
-      const n8v_sidebar_button &b = right ? opts->right_button : opts->left_button;
-      item.image = iconImage(b.icon, kDefaultIconSize, false);
-      item.label = hasText(b.tooltip) ? nsstr(b.tooltip) : @"";
-      item.toolTip = hasText(b.tooltip) ? nsstr(b.tooltip) : nil;
-      t->fn = [this, pn, right](id) { pressHeaderButton(pn, right); };
-    }
-    [toolbarTargets_ addObject:t];
-    item.target = t;
-    return item;
-  };
-  toolbarTargets_ = [NSMutableArray array];
-  NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:[NSString stringWithFormat:@"n8v.toolbar.%s", key.c_str()]];
-  toolbar.delegate = toolbarDelegate_;
-  toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-  toolbar.allowsUserCustomization = NO;
-  window_.toolbarStyle = NSWindowToolbarStyleUnified;
-  window_.toolbar = toolbar;
 }
 
 void CocoaTreeBackend::layoutAll() {
@@ -2909,11 +2938,16 @@ void CocoaTreeBackend::layoutContainer(NativeNode &nn) {
 
 void CocoaTreeBackend::layoutSidebar(NativeNode &nn) {
   const auto *o = propsOf<n8v_sidebar_options>(*nn.node);
-  const CGFloat wanted = o && o->width.mode == N8V_SIZING_FIXED ? (CGFloat)o->width.value : kSidebarDefaultWidth;
+  CGFloat wanted = o && o->width.mode == N8V_SIZING_FIXED ? (CGFloat)o->width.value : kSidebarDefaultWidth;
+  if (nn.expandedWidth > 0) wanted = nn.expandedWidth;
+  if (nn.shownCollapsed) wanted = kCollapsedSidebarWidth;
   if (nn.appliedWidth != wanted && nn.outer.frame.size.width > 0) {
     nn.appliedWidth = wanted;
     [nn.split.splitView layoutSubtreeIfNeeded];
-    if (!nn.sidebarItem.collapsed) [nn.split.splitView setPosition:wanted ofDividerAtIndex:0];
+    [nn.split.splitView setPosition:wanted ofDividerAtIndex:0];
+    [nn.split.splitView layoutSubtreeIfNeeded];
+    [nn.table reloadData];
+    syncSidebarSelection(nn);
   }
   layoutSidebarPages(nn);
 }
@@ -2921,16 +2955,30 @@ void CocoaTreeBackend::layoutSidebar(NativeNode &nn) {
 void CocoaTreeBackend::layoutSidebarPanel(NativeNode &nn) {
   const NSRect bounds = nn.sidebarPanel.bounds;
   const CGFloat top = nn.windowLevel ? nn.sidebarPanel.safeAreaInsets.top : 0;
-  const bool header = !nn.headerButtons[0].hidden || !nn.headerButtons[1].hidden;
+  const bool collapse = !nn.collapseButton.hidden;
+  const bool header = !nn.shownCollapsed && (collapse || !nn.titleLabel.hidden || !nn.headerButtons[0].hidden || !nn.headerButtons[1].hidden);
   const CGFloat headerH = header ? 36 : 0;
+  const CGFloat footerH = collapse && nn.shownCollapsed ? 48 : 0;
   const CGFloat buttonY = top + std::floor((headerH - kHeaderButtonSize) / 2);
   nn.headerButtons[0].frame = NSMakeRect(10, buttonY, kHeaderButtonSize, kHeaderButtonSize);
-  nn.headerButtons[1].frame = NSMakeRect(bounds.size.width - 10 - kHeaderButtonSize, buttonY, kHeaderButtonSize, kHeaderButtonSize);
-  const NSRect tableFrame = NSMakeRect(0, top + headerH, bounds.size.width, std::max<CGFloat>(0, bounds.size.height - top - headerH));
+  CGFloat rightX = bounds.size.width - 10 - kHeaderButtonSize;
+  if (nn.shownCollapsed) {
+    nn.collapseButton.frame = NSMakeRect(std::floor((bounds.size.width - kHeaderButtonSize) / 2), bounds.size.height - footerH + 10, kHeaderButtonSize, kHeaderButtonSize);
+  } else {
+    nn.collapseButton.frame = NSMakeRect(rightX, buttonY, kHeaderButtonSize, kHeaderButtonSize);
+    if (collapse) rightX -= kHeaderButtonSize + 2;
+  }
+  nn.headerButtons[1].frame = NSMakeRect(rightX, buttonY, kHeaderButtonSize, kHeaderButtonSize);
+  if (!nn.headerButtons[1].hidden) rightX -= kHeaderButtonSize + 2;
+  const CGFloat titleX = nn.headerButtons[0].hidden ? 14 : 10 + kHeaderButtonSize + 4;
+  const CGFloat titleH = nn.titleLabel.fittingSize.height;
+  nn.titleLabel.frame = NSMakeRect(titleX, top + std::floor((headerH - titleH) / 2), std::max<CGFloat>(0, rightX + kHeaderButtonSize - titleX), titleH);
+  const NSRect tableFrame = NSMakeRect(0, top + headerH, bounds.size.width, std::max<CGFloat>(0, bounds.size.height - top - headerH - footerH));
   if (!NSEqualRects(nn.tableScroll.frame, tableFrame)) {
     nn.tableScroll.frame = tableFrame;
     [nn.table sizeLastColumnToFit];
   }
+  nn.contentArea.needsLayout = YES;
 }
 
 void CocoaTreeBackend::layoutSidebarPages(NativeNode &nn) {
@@ -2975,13 +3023,20 @@ void CocoaTreeBackend::layoutFloating() {
     if (!o) continue;
     any = true;
     NativeNode &host = *nn.parentNode;
-    NSView *hostView = host.kind() == Kind::Root ? rootView_ : host.kind() == Kind::Page ? host.content : host.outer;
-    if (!hostView || !hostView.window || hostView.hiddenOrHasHiddenAncestor) {
-      nn.outer.hidden = YES;
-      continue;
+    const bool local = nn.outer.superview && nn.outer.superview != rootView_;
+    NSRect hostRect;
+    if (local) {
+      nn.outer.hidden = NO;
+      hostRect = host.content.bounds;
+    } else {
+      NSView *hostView = host.kind() == Kind::Root ? rootView_ : host.kind() == Kind::Page ? host.content : host.outer;
+      if (!hostView || !hostView.window || hostView.hiddenOrHasHiddenAncestor) {
+        nn.outer.hidden = YES;
+        continue;
+      }
+      nn.outer.hidden = NO;
+      hostRect = hostView == rootView_ ? window : [hostView convertRect:hostView.bounds toView:rootView_];
     }
-    nn.outer.hidden = NO;
-    const NSRect hostRect = hostView == rootView_ ? window : [hostView convertRect:hostView.bounds toView:rootView_];
 
     auto axis = [&](const n8v_sizing &s, CGFloat hostSize, CGFloat natural) {
       CGFloat v = s.mode == N8V_SIZING_FIXED ? (CGFloat)s.value : s.mode == N8V_SIZING_GROW ? hostSize : s.mode == N8V_SIZING_PERCENT ? (CGFloat)s.value * hostSize : natural;
@@ -3001,7 +3056,7 @@ void CocoaTreeBackend::layoutFloating() {
     fraction(o->element_attach_point, efx, efy);
     CGFloat x = hostRect.origin.x + pfx * hostRect.size.width - efx * w + o->offset_x;
     CGFloat y = hostRect.origin.y + pfy * hostRect.size.height - efy * h + o->offset_y;
-    if (o->keep_on_screen) {
+    if (o->keep_on_screen && !local) {
       const CGFloat margin = o->screen_margin;
       x = std::max(margin, std::min(x, window.size.width - w - margin));
       y = std::max(margin, std::min(y, window.size.height - h - margin));
@@ -3026,22 +3081,34 @@ NSComparisonResult compareRank(__kindof NSView *a, __kindof NSView *b, void *con
   return ra < rb ? NSOrderedAscending : ra > rb ? NSOrderedDescending : NSOrderedSame;
 }
 
+void CocoaTreeBackend::raiseFloating(NativeNode &parent, NativeNode &kid) {
+  NSView *into = kid.outer.superview;
+  NSArray<NSView *> *subviews = into.subviews;
+  const NSUInteger mine = [subviews indexOfObjectIdenticalTo:kid.outer];
+  for (NativeNode *sibling : parent.kids) {
+    if (sibling->floating || !sibling->outer || sibling->outer.superview != into) continue;
+    if ([subviews indexOfObjectIdenticalTo:sibling->outer] > mine) {
+      [into addSubview:kid.outer positioned:NSWindowAbove relativeTo:nil];
+      return;
+    }
+  }
+}
+
 void CocoaTreeBackend::orderRootSubviews() {
   RankMap rank;
   int next = 0;
   for (NativeNode *kid : root_.kids)
     if (!kid->floating && kid->outer) rank[(__bridge const void *)kid->outer] = next++;
-  std::vector<NativeNode *> floats;
-  for (PNode *pn : live_)
-    if (native(*pn)->floating) floats.push_back(native(*pn));
-  std::sort(floats.begin(), floats.end(), [](NativeNode *a, NativeNode *b) { return a->node->ordinal < b->node->ordinal; });
-  for (int pass = 0; pass < 2; ++pass) {
-    for (NativeNode *f : floats) {
-      const auto *o = propsOf<n8v_floating_options>(*f->node);
-      const bool scrim = o && o->scrim;
-      if (scrim == (pass == 0)) rank[(__bridge const void *)f->outer] = next++;
+  std::function<void(NativeNode &)> walk = [&](NativeNode &parent) {
+    for (NativeNode *kid : parent.kids) {
+      if (kid->floating && kid->outer) {
+        if (kid->outer.superview == rootView_) rank[(__bridge const void *)kid->outer] = next++;
+        else raiseFloating(parent, *kid);
+      }
+      walk(*kid);
     }
-  }
+  };
+  walk(root_);
   bool sorted = true;
   int last = -1;
   for (NSView *view in rootView_.subviews) {

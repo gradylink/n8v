@@ -82,6 +82,27 @@ void applyScrollX(n8v::Backend &backend, uint32_t containerId, float x, const Cl
   }
 }
 
+void routeWheel(Clay_Vector2 delta) {
+  if (delta.x == 0.0f && delta.y == 0.0f) return;
+  const Clay_ElementIdArray over = Clay_GetPointerOverIds();
+  for (int32_t i = over.length - 1; i >= 0; --i) {
+    const Clay_ScrollContainerData data = Clay_GetScrollContainerData(over.internalArray[i]);
+    if (!data.found || !data.scrollPosition) continue;
+    bool moved = false;
+    auto axis = [&](float &position, float step, bool enabled, float content, float view) {
+      if (!enabled || step == 0.0f) return;
+      const float next = std::clamp(position + step * 10.0f, -std::max(content - view, 0.0f), 0.0f);
+      if (next != position) {
+        position = next;
+        moved = true;
+      }
+    };
+    axis(data.scrollPosition->y, delta.y, data.config.vertical, data.contentDimensions.height, data.scrollContainerDimensions.height);
+    axis(data.scrollPosition->x, delta.x, data.config.horizontal, data.contentDimensions.width, data.scrollContainerDimensions.width);
+    if (moved) return;
+  }
+}
+
 void resolvePendingScrollRequests() {
   n8v::Backend &backend = n8v::activeBackend();
 
@@ -258,7 +279,9 @@ void n8v_end_frame(void) {
   }
 
   Clay_SetLayoutDimensions(backend.windowSize());
-  Clay_UpdateScrollContainers(false, backend.consumeScrollDelta(), currentDelta);
+  const Clay_Vector2 wheel = backend.consumeScrollDelta();
+  Clay_UpdateScrollContainers(false, Clay_Vector2{0, 0}, currentDelta);
+  routeWheel(wheel);
   Clay_BeginLayout();
   n8v::detail::tree::emitTree();
   Clay_RenderCommandArray commands = Clay_EndLayout(currentDelta);

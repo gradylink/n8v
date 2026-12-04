@@ -15,6 +15,7 @@ cl_repo()
 cl_repo("${CMAKE_CURRENT_SOURCE_DIR}/cmake/recipes")
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/lzy-bootstrap.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/lazy_wrapper.cmake)
 
 function(n8v_restrict_to_build_interface TARGET_NAME)
   get_target_property(_n8v_rtbi_includes ${TARGET_NAME} INTERFACE_INCLUDE_DIRECTORIES)
@@ -75,7 +76,9 @@ endfunction()
 
 if(NOT EMSCRIPTEN)
   if(NOT DEFINED _N8V_SDL2_INCLUDE_DIRS)
-    if(WIN32)
+    if(NOT N8V_LAZY_LOAD)
+      cl_add_dep(SDL2 STATIC)
+    elseif(WIN32)
       cl_add_dep(SDL2 SHARED)
     else()
       cl_add_dep(SDL2)
@@ -97,13 +100,21 @@ if(NOT EMSCRIPTEN)
     set(_N8V_SDL2_INCLUDE_DIRS ${_n8v_sdl2_dirs})
   endif()
 
-  lzy_add_wrapper(sdl2_lazy
+  set(_n8v_sdl2_names "libSDL2-2.0.so.0" "libSDL2-2.0.so" "libSDL2.so" "libSDL2.dylib" "SDL2.dll")
+  if(APPLE)
+    list(APPEND _n8v_sdl2_names
+      "libSDL2-2.0.0.dylib"
+      "/opt/homebrew/lib/libSDL2.dylib"
+      "/opt/homebrew/lib/libSDL2-2.0.0.dylib"
+      "/usr/local/lib/libSDL2.dylib"
+      "/usr/local/lib/libSDL2-2.0.0.dylib"
+      "/opt/local/lib/libSDL2.dylib"
+    )
+  endif()
+  n8v_add_wrapper(sdl2_lazy
+    LINK deps::SDL2
     LIBRARY_NAMES
-      "libSDL2-2.0.so.0"
-      "libSDL2-2.0.so"
-      "libSDL2.so"
-      "libSDL2.dylib"
-      "SDL2.dll"
+      ${_n8v_sdl2_names}
     SYMBOLS
       SDL_Init
       SDL_Quit
@@ -733,6 +744,10 @@ if(N8V_INSTALL AND NOT EMSCRIPTEN)
     endif()
   endif()
   foreach(_n8v_lazy_target ${_n8v_lazy_export_targets})
+    if(NOT N8V_LAZY_LOAD)
+      n8v_export_dependency_closure(${_n8v_lazy_target})
+      continue()
+    endif()
     n8v_restrict_to_build_interface(${_n8v_lazy_target})
     install(TARGETS ${_n8v_lazy_target}
       EXPORT n8vTargets

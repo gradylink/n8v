@@ -47,8 +47,8 @@ namespace {
 class HeadlessBackend final : public Backend {
 public:
   bool initialize(int, int, std::string_view) override {
-    std::fprintf(stderr, "[n8v] No usable renderer backend found - running headless.\n");
-    return true;
+    std::fprintf(stderr, "[n8v] No usable renderer backend found.\n");
+    return false;
   }
   bool pumpEvents() override { return false; }
   bool pointerDown() const override { return false; }
@@ -138,7 +138,7 @@ std::unique_ptr<Backend> selectBackend() {
 
   const auto is = [&](const char *a, const char *b) { return preferredBackend && (std::strcmp(preferredBackend, a) == 0 || std::strcmp(preferredBackend, b) == 0); };
 
-  if (!preferredBackend) {
+  const auto automatic = []() -> std::unique_ptr<Backend> {
     if (auto backend = tryWinUI3Backend()) {
       return backend;
     }
@@ -150,6 +150,13 @@ std::unique_ptr<Backend> selectBackend() {
       return backend;
     }
     if (auto backend = qtFirst ? tryGtk4Backend() : tryQtBackend()) {
+      return backend;
+    }
+    return nullptr;
+  };
+
+  if (!preferredBackend) {
+    if (auto backend = automatic()) {
       return backend;
     }
   } else if (is("gtk", "gtk4")) {
@@ -174,6 +181,21 @@ std::unique_ptr<Backend> selectBackend() {
     return detail::makeFtxuiTreeBackend();
   }
 #endif
+  const bool wantsSdl2 = preferredBackend && std::strcmp(preferredBackend, "sdl2") == 0;
+  if (wantsSdl2 && lzy_sdl2_lazy_is_available()) {
+    return detail::makeSdl2Backend();
+  }
+  if (preferredBackend && !wantsSdl2) {
+    std::fprintf(stderr, "[n8v] The \"%s\" backend is not available; choosing one automatically.\n", preferredBackend);
+    if (auto backend = automatic()) {
+      return backend;
+    }
+  } else if (wantsSdl2) {
+    std::fprintf(stderr, "[n8v] SDL2 could not be loaded; choosing a backend automatically.\n");
+    if (auto backend = automatic()) {
+      return backend;
+    }
+  }
   if (lzy_sdl2_lazy_is_available()) {
     return detail::makeSdl2Backend();
   }
