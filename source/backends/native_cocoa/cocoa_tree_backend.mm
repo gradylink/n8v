@@ -43,6 +43,7 @@
 @interface N8VBoxView : NSView {
 @public
   std::function<void()> onLayout;
+  bool blocksEvents;
 }
 @property(nonatomic, strong) NSColor *fillColor;
 @property(nonatomic, strong) NSColor *borderColor;
@@ -65,6 +66,36 @@
 - (void)setFrameSize:(NSSize)size {
   [super setFrameSize:size];
   if (onLayout) self.needsLayout = YES;
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+  return blocksEvents || [super acceptsFirstMouse:event];
+}
+- (void)mouseDown:(NSEvent *)event {
+  if (!blocksEvents) [super mouseDown:event];
+}
+- (void)mouseUp:(NSEvent *)event {
+  if (!blocksEvents) [super mouseUp:event];
+}
+- (void)mouseDragged:(NSEvent *)event {
+  if (!blocksEvents) [super mouseDragged:event];
+}
+- (void)rightMouseDown:(NSEvent *)event {
+  if (!blocksEvents) [super rightMouseDown:event];
+}
+- (void)rightMouseUp:(NSEvent *)event {
+  if (!blocksEvents) [super rightMouseUp:event];
+}
+- (void)otherMouseDown:(NSEvent *)event {
+  if (!blocksEvents) [super otherMouseDown:event];
+}
+- (void)scrollWheel:(NSEvent *)event {
+  if (!blocksEvents) [super scrollWheel:event];
+}
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+  return blocksEvents ? nil : [super menuForEvent:event];
+}
+- (void)resetCursorRects {
+  if (blocksEvents) [self addCursorRect:self.bounds cursor:NSCursor.arrowCursor];
 }
 - (void)layout {
   [super layout];
@@ -324,8 +355,86 @@
 }
 @end
 
+@interface N8VSidebarRowView : NSTableRowView {
+@public
+  bool rail;
+  bool clickable;
+  bool hovered;
+  bool pressed;
+}
+@end
+
+@implementation N8VSidebarRowView
+- (NSRect)highlightRect {
+  const NSRect b = self.bounds;
+  if (!rail) return NSInsetRect(b, 10, 0);
+  const CGFloat side = std::min<CGFloat>(b.size.height - 8, 48);
+  return NSMakeRect(std::floor((b.size.width - side) / 2), std::floor((b.size.height - side) / 2), side, side);
+}
+- (void)updateTrackingAreas {
+  for (NSTrackingArea *area in self.trackingAreas) [self removeTrackingArea:area];
+  if (clickable)
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                       options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+                                                         owner:self
+                                                      userInfo:nil]];
+  [super updateTrackingAreas];
+}
+- (void)refreshHover:(NSEvent *)event {
+  NSView *top = self.window.contentView.superview;
+  NSView *hit = event && top ? [top hitTest:[top convertPoint:event.locationInWindow fromView:nil]] : nil;
+  const bool now = clickable && hit && (hit == self || [hit isDescendantOf:self]);
+  if (now == hovered) return;
+  hovered = now;
+  self.needsDisplay = YES;
+}
+- (void)mouseEntered:(NSEvent *)event {
+  [self refreshHover:event];
+}
+- (void)mouseMoved:(NSEvent *)event {
+  [self refreshHover:event];
+}
+- (void)mouseExited:(NSEvent *)event {
+  (void)event;
+  [self refreshHover:nil];
+}
+- (void)mouseDown:(NSEvent *)event {
+  if (clickable) {
+    pressed = true;
+    [self display];
+  }
+  [super mouseDown:event];
+  if (pressed) {
+    pressed = false;
+    self.needsDisplay = YES;
+  }
+}
+- (void)layout {
+  [super layout];
+  if (!rail) return;
+  for (NSView *view in self.subviews)
+    if ([view isKindOfClass:NSTableCellView.class]) view.frame = self.bounds;
+}
+- (void)drawBackgroundInRect:(NSRect)dirty {
+  [super drawBackgroundInRect:dirty];
+  NSColor *fill = nil;
+  if (rail && self.selected) fill = NSColor.secondarySystemFillColor;
+  else if (pressed) fill = NSColor.tertiarySystemFillColor;
+  else if (hovered && !self.selected) fill = NSColor.quaternarySystemFillColor;
+  if (!fill) return;
+  const CGFloat radius = rail ? 12 : 6;
+  [fill setFill];
+  [[NSBezierPath bezierPathWithRoundedRect:[self highlightRect] xRadius:radius yRadius:radius] fill];
+}
+- (void)setSelected:(BOOL)selected {
+  [super setSelected:selected];
+  self.needsDisplay = YES;
+}
+@end
+
 @interface N8VTableBridge : NSObject <NSTableViewDataSource, NSTableViewDelegate> {
 @public
+  std::function<NSTableRowView *(NSInteger)> rowViewForRow;
   std::function<NSInteger()> rowCount;
   std::function<NSView *(NSTableView *, NSInteger)> viewForRow;
   std::function<CGFloat(NSInteger)> heightOfRow;
@@ -343,6 +452,10 @@
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
   (void)column;
   return viewForRow ? viewForRow(table, row) : nil;
+}
+- (NSTableRowView *)tableView:(NSTableView *)table rowViewForRow:(NSInteger)row {
+  (void)table;
+  return rowViewForRow ? rowViewForRow(row) : nil;
 }
 - (CGFloat)tableView:(NSTableView *)table heightOfRow:(NSInteger)row {
   (void)table;
@@ -796,8 +909,7 @@ public:
       clickMonitor_ = [NSEvent
         addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskKeyDown | NSEventMaskMouseMoved | NSEventMaskScrollWheel
                                      handler:^NSEvent *(NSEvent *event) {
-                                       onLocalEvent(event);
-                                       return event;
+                                       return onLocalEvent(event) ? event : nil;
                                      }];
 
       [window_ center];
@@ -902,6 +1014,7 @@ public:
       [rootView_ layoutSubtreeIfNeeded];
     }
     updateMedia();
+    keepFocusInModal();
     refreshHover();
     resolvePendingScrolls();
     resolvePendingFocus();
@@ -1115,7 +1228,9 @@ private:
   void registerId(NativeNode &nn);
   void unregisterId(NativeNode &nn);
   void setHover(PNode *node, bool hovered);
-  void onLocalEvent(NSEvent *event);
+  bool onLocalEvent(NSEvent *event);
+  bool behindModal(NSView *view) const;
+  void keepFocusInModal();
   void refreshHover();
   bool floatsAtRoot(NativeNode &parent, NativeNode &child) {
     const auto *o = propsOf<n8v_floating_options>(*child.node);
@@ -1278,14 +1393,36 @@ void CocoaTreeBackend::buildMenu() {
   NSApp.mainMenu = bar;
 }
 
-void CocoaTreeBackend::onLocalEvent(NSEvent *event) {
-  if (event.window != window_) return;
+bool CocoaTreeBackend::behindModal(NSView *view) const {
+  if (!rootView_ || !view) return false;
+  NSArray<NSView *> *layers = rootView_.subviews;
+  for (NSInteger i = (NSInteger)layers.count - 1; i >= 0; --i) {
+    NSView *layer = layers[(NSUInteger)i];
+    if (view == layer || [view isDescendantOf:layer]) return false;
+    if (!layer.hidden && [layer isKindOfClass:N8VBoxView.class] && static_cast<N8VBoxView *>(layer)->blocksEvents) return true;
+  }
+  return false;
+}
+
+void CocoaTreeBackend::keepFocusInModal() {
+  if (!window_) return;
+  NSResponder *first = window_.firstResponder;
+  if ([first isKindOfClass:NSView.class] && behindModal(static_cast<NSView *>(first))) [window_ makeFirstResponder:nil];
+}
+
+bool CocoaTreeBackend::onLocalEvent(NSEvent *event) {
+  if (event.window != window_) return true;
   if (event.type == NSEventTypeMouseMoved || event.type == NSEventTypeScrollWheel) {
     refreshHover();
-    return;
+    return true;
   }
   const bool escape = event.type == NSEventTypeKeyDown && event.keyCode == 53;
-  if (event.type == NSEventTypeKeyDown && !escape) return;
+  if (event.type == NSEventTypeKeyDown && !escape) {
+    keepFocusInModal();
+    NSResponder *first = window_.firstResponder;
+    const bool modalOpen = behindModal(window_.contentView.superview) && !(event.modifierFlags & NSEventModifierFlagCommand);
+    return !modalOpen || ([first isKindOfClass:NSView.class] && !behindModal(static_cast<NSView *>(first)) && first != window_.contentView.superview);
+  }
   NSView *under = escape ? nil : [rootView_ hitTest:[rootView_ convertPoint:event.locationInWindow fromView:nil]];
   std::vector<PNode *> dismissed;
   for (PNode *pn : live_) {
@@ -1304,6 +1441,7 @@ void CocoaTreeBackend::onLocalEvent(NSEvent *event) {
   for (PNode *pn : dismissed)
     if (live_.count(pn)) dispatch::dismiss(*pn);
   if (!dismissed.empty()) settleFrames_ = kSettleFrames;
+  return true;
 }
 
 void CocoaTreeBackend::attach(NativeNode &parent, NativeNode &child) {
@@ -1763,6 +1901,13 @@ void CocoaTreeBackend::buildSidebar(NativeNode &nn) {
   bridge->rowCount = [self] { return (NSInteger)self->rows.size(); };
   bridge->viewForRow = [this, self](NSTableView *t, NSInteger row) { return sidebarRowView(*self, t, row); };
   bridge->heightOfRow = [this, self](NSInteger row) { return sidebarRowHeight(*self, row); };
+  bridge->rowViewForRow = [self](NSInteger row) -> NSTableRowView * {
+    N8VSidebarRowView *view = [N8VSidebarRowView new];
+    NativeNode *kid = row >= 0 && (size_t)row < self->rows.size() ? self->rows[(size_t)row] : nullptr;
+    view->rail = self->shownCollapsed;
+    view->clickable = kid && kid->kind() == Kind::Page;
+    return view;
+  };
   bridge->isGroupRow = [self](NSInteger row) {
     if (row < 0 || (size_t)row >= self->rows.size()) return false;
     NativeNode *kid = self->rows[(size_t)row];
@@ -1873,6 +2018,8 @@ void CocoaTreeBackend::apply(NativeNode &nn) {
       [&](const n8v_flex_options &o) { applyFlex(nn, o); },
       [&](const n8v_panel_options &o) { applyPanel(nn, o); },
       [&](const n8v_floating_options &o) {
+        nn.content->blocksEvents = o.scrim;
+        [nn.content.window invalidateCursorRectsForView:nn.content];
         if (o.scrim) {
           nn.content.fillColor = [NSColor colorWithWhite:0 alpha:0.45];
           nn.content.borderColor = nil;
@@ -2345,6 +2492,12 @@ void CocoaTreeBackend::applySidebar(NativeNode &nn, const n8v_sidebar_options &o
     nn.shownCollapsed = collapsed;
     nn.appliedWidth = -1;
   }
+  static const NSTableViewSelectionHighlightStyle sourceListHighlight = [] {
+    NSTableView *probe = [NSTableView new];
+    probe.style = NSTableViewStyleSourceList;
+    return probe.selectionHighlightStyle;
+  }();
+  nn.table.selectionHighlightStyle = collapsed ? NSTableViewSelectionHighlightStyleNone : sourceListHighlight;
   CGFloat minWidth = o.min_width > 0.0f ? (CGFloat)o.min_width : kSidebarMinWidth;
   CGFloat maxWidth = o.max_width > 0.0f ? (CGFloat)o.max_width : kSidebarMaxWidth;
   if (o.width.mode == N8V_SIZING_FIXED) {
@@ -2496,7 +2649,7 @@ NSView *CocoaTreeBackend::sidebarRowView(NativeNode &sidebar, NSTableView *table
   if (collapsed) {
     cell.toolTip = nsstr(name);
     if (o->notify) {
-      N8VBadgeView *dot = [[N8VBadgeView alloc] initWithFrame:NSMakeRect(0, std::floor((height - 6) / 2), 6, 6)];
+      N8VBadgeView *dot = [[N8VBadgeView alloc] initWithFrame:NSMakeRect(4, std::floor((height - 6) / 2), 6, 6)];
       dot.text = @"";
       [cell addSubview:dot];
     }
@@ -2589,7 +2742,6 @@ void CocoaTreeBackend::updateWindowChrome() {
     window_.titlebarAppearsTransparent = NO;
     window_.titleVisibility = NSWindowTitleVisible;
   }
-
 }
 
 void CocoaTreeBackend::layoutAll() {
@@ -2946,7 +3098,9 @@ void CocoaTreeBackend::layoutSidebar(NativeNode &nn) {
     [nn.split.splitView layoutSubtreeIfNeeded];
     [nn.split.splitView setPosition:wanted ofDividerAtIndex:0];
     [nn.split.splitView layoutSubtreeIfNeeded];
+    suppressSelection_ = true;
     [nn.table reloadData];
+    suppressSelection_ = false;
     syncSidebarSelection(nn);
   }
   layoutSidebarPages(nn);
