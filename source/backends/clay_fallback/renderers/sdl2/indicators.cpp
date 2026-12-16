@@ -17,7 +17,7 @@ void Sdl2Backend::drawIconGlyph(const Clay_BoundingBox &box, const char *iconNam
 
   SDL_Texture *&texture = imageTextures_[decoded];
   if (!texture) {
-    texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, decoded->width, decoded->height);
+    texture = createImageTexture(decoded->width, decoded->height, SDL_TEXTUREACCESS_STATIC);
     if (!texture) return;
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     SDL_UpdateTexture(texture, nullptr, decoded->rgba, decoded->width * 4);

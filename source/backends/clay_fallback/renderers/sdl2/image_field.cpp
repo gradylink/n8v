@@ -9,11 +9,18 @@
 
 namespace n8v::detail {
 
+SDL_Texture *Sdl2Backend::createImageTexture(int width, int height, SDL_TextureAccess access) {
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+  SDL_Texture *texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, access, width, height);
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+  return texture;
+}
+
 void Sdl2Backend::drawInlineImage(const DecodedImage *image, const Clay_BoundingBox &box) {
   if (!image) return;
   SDL_Texture *&texture = imageTextures_[image];
   if (!texture) {
-    texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, image->width, image->height);
+    texture = createImageTexture(image->width, image->height, SDL_TEXTUREACCESS_STATIC);
     if (!texture) return;
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     SDL_UpdateTexture(texture, nullptr, image->rgba, image->width * 4);
@@ -27,7 +34,7 @@ SDL_Texture *Sdl2Backend::liveTexture(const DecodedImage *image) {
   if (live.texture && live.serial == image->serial) return live.texture;
   if (!live.texture || live.width != image->width || live.height != image->height) {
     if (live.texture) SDL_DestroyTexture(live.texture);
-    live.texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, image->width, image->height);
+    live.texture = createImageTexture(image->width, image->height, SDL_TEXTUREACCESS_STREAMING);
     if (!live.texture) {
       liveTextures_.erase(image);
       return nullptr;
@@ -54,7 +61,7 @@ void Sdl2Backend::drawImage(NativeWidgetMeta &meta, const Clay_BoundingBox &box,
   if (meta.image->serial && !live) return;
   SDL_Texture *&texture = live ? live : imageTextures_[meta.image];
   if (!texture) {
-    texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, meta.image->width, meta.image->height);
+    texture = createImageTexture(meta.image->width, meta.image->height, SDL_TEXTUREACCESS_STATIC);
     if (!texture) return;
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     SDL_UpdateTexture(texture, nullptr, meta.image->rgba, meta.image->width * 4);

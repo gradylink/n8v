@@ -192,6 +192,7 @@ private:
   /** Textures for images that change in place (video frames) */
   std::unordered_map<const void *, LiveTexture> liveTextures_;
   SDL_Texture *liveTexture(const DecodedImage *image);
+  SDL_Texture *createImageTexture(int width, int height, SDL_TextureAccess access);
   std::unordered_map<uint64_t, SDL_Texture *> emojiTextures_;
   bool escapePressed_ = false;
   struct DocumentLink {

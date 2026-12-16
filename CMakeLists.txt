@@ -136,6 +136,7 @@ if(NOT EMSCRIPTEN)
       SDL_CreateTexture
       SDL_DestroyTexture
       SDL_SetTextureBlendMode
+      SDL_SetHint
       SDL_UpdateTexture
       SDL_RenderCopy
       SDL_RenderGeometry
