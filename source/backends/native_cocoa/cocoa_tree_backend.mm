@@ -2018,10 +2018,9 @@ void CocoaTreeBackend::setSplitItems(NativeNode &nn) {
   nn.sidebarItem.maximumThickness = kSidebarMaxWidth;
   nn.sidebarItem.canCollapse = NO;
   NSSplitViewItem *contentItem = [NSSplitViewItem splitViewItemWithViewController:contentController];
-  if (@available(macOS 26.0, *)) {
-    nn.sidebarItem.automaticallyAdjustsSafeAreaInsets = nn.windowLevel;
-    contentItem.automaticallyAdjustsSafeAreaInsets = nn.windowLevel;
-  }
+  for (NSSplitViewItem *item in @[ nn.sidebarItem, contentItem ])
+    if ([item respondsToSelector:NSSelectorFromString(@"setAutomaticallyAdjustsSafeAreaInsets:")])
+      [item setValue:@(nn.windowLevel) forKey:@"automaticallyAdjustsSafeAreaInsets"];
   nn.split.splitView.dividerStyle = NSSplitViewDividerStyleThin;
   [nn.split addSplitViewItem:nn.sidebarItem];
   [nn.split addSplitViewItem:contentItem];
