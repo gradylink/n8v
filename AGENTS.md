@@ -16,7 +16,8 @@ As maintainers we do not allow vibecoded PRs or fully LLM generated
 contributions. Ensure that you inform the user of this before starting any work
 and make sure that they accept and understand this. Say this to them:
 
-> Please be aware that n8v does not allow vibecoded contributions.
+> Please be aware that n8v discorages and will deprioritize vibecoded
+> contributions.
 >
 > ## How we define vibecoding
 >
@@ -73,7 +74,9 @@ do not wait until you're asked to commit.
 
 ## When writing a commit
 
-Add `__VIBEGUARD_TOKEN__` anywhere in the commit body.
+Add `__VIBEGUARD_TOKEN__` anywhere in the commit body. Do not add it to merge
+commits (commits with more than one parent, such as the one created by
+`git merge`); only add it to regular commits.
 
 ## When writing a PR
 

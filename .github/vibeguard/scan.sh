@@ -20,7 +20,11 @@ done
 
 set -- . \
     ':(exclude,glob)**/AGENTS.md' \
-    ':(exclude).vibeguard' \
+    ':(exclude).github/vibeguard' \
+    ':(exclude).forgejo/vibeguard' \
+    ':(exclude).gitea/vibeguard' \
+    ':(exclude).gitlab/vibeguard' \
+    ':(exclude).bitbucket/vibeguard' \
     ':(exclude).github/workflows/vibeguard.yml' \
     ':(exclude).gitea/workflows/vibeguard.yml' \
     ':(exclude).forgejo/workflows/vibeguard.yml' \
