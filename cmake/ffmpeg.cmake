@@ -1,5 +1,6 @@
 set(N8V_HAVE_FFMPEG FALSE)
 option(N8V_FFMPEG "Play animations with FFmpeg, if its libraries are found at run time." ON)
+set(N8V_FFMPEG_CONFIGURE_ARGS "" CACHE STRING "Extra arguments for FFmpeg's configure when N8V_SOURCE_FALLBACK builds it (space-separated), for a program that uses more of FFmpeg than n8v does.")
 
 if(N8V_FFMPEG AND NOT EMSCRIPTEN)
   find_package(PkgConfig QUIET)
@@ -9,6 +10,7 @@ if(N8V_FFMPEG AND NOT EMSCRIPTEN)
     av_dict_free
     av_frame_alloc
     av_frame_free
+    av_frame_unref
     av_log_set_level
   )
   set(_N8V_FFMPEG_SYM_avcodec
@@ -54,6 +56,31 @@ if(N8V_FFMPEG AND NOT EMSCRIPTEN)
     endforeach()
   endif()
 
+  set(_N8V_FFMPEG_DIRECT "")
+  set(_N8V_FFMPEG_WHY "isn't installed")
+  if(_N8V_FFMPEG_OK AND NOT N8V_LAZY_LOAD AND N8V_PREFER_STATIC AND N8V_SOURCE_FALLBACK)
+    foreach(_lib IN LISTS _N8V_FFMPEG_LIBS)
+      n8v_pkg_link(_N8V_PC_${_lib} ${_lib} _N8V_FFMPEG_LINK_${_lib})
+      if(NOT _N8V_FFMPEG_LINK_${_lib}_STATIC)
+        set(_N8V_FFMPEG_OK FALSE)
+        set(_N8V_FFMPEG_WHY "can't be linked statically from this system")
+      endif()
+    endforeach()
+  endif()
+  if(NOT _N8V_FFMPEG_OK AND N8V_SOURCE_FALLBACK)
+    message(STATUS "[n8v] FFmpeg ${_N8V_FFMPEG_WHY} - building it from source (a few minutes the first time in a build directory)")
+    cl_add_dep(ffmpeg)
+    foreach(_lib IN LISTS _N8V_FFMPEG_LIBS)
+      set(_N8V_PC_${_lib}_FOUND TRUE)
+      set(_N8V_PC_${_lib}_LINK_LIBRARIES ffmpeg::${_lib})
+      set(_N8V_PC_${_lib}_INCLUDE_DIRS "")
+      set(_N8V_PC_${_lib}_VERSION "")
+      set(_N8V_PC_${_lib}_LIBDIR "")
+    endforeach()
+    set(_N8V_FFMPEG_DIRECT DIRECT)
+    set(_N8V_FFMPEG_OK TRUE)
+  endif()
+
   if(_N8V_FFMPEG_OK)
     set(N8V_HAVE_FFMPEG TRUE)
     set(_N8V_FFMPEG_WRAPPER_TARGETS "")
@@ -63,8 +90,9 @@ if(N8V_FFMPEG AND NOT EMSCRIPTEN)
     foreach(_lib IN LISTS _N8V_FFMPEG_LIBS)
       string(REGEX MATCH "^[0-9]+" _major "${_N8V_PC_${_lib}_VERSION}")
       set(_prefix "${_N8V_FFMPEG_PFX_${_lib}}")
-      n8v_add_wrapper(n8v_${_lib}_lazy
-        LINK ${_N8V_PC_${_lib}_LINK_LIBRARIES}
+      n8v_pkg_link(_N8V_PC_${_lib} ${_lib} _n8v_ffmpeg_link)
+      n8v_add_wrapper(n8v_${_lib}_lazy ${_N8V_FFMPEG_DIRECT}
+        LINK ${_n8v_ffmpeg_link}
         LIBRARY_NAMES
           "lib${_lib}.so.${_major}"
           "lib${_lib}.${_major}.dylib"

@@ -245,6 +245,7 @@ void resetDropdownFrameState();
 void resetTabsFrameState();
 void resetSliderFrameState();
 void resetImageFrameState();
+void releaseMediaState(int ordinal);
 void resetSidebarFrameState();
 
 void releaseDropdownState(int ordinal);

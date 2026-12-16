@@ -22,10 +22,37 @@ void Sdl2Backend::drawInlineImage(const DecodedImage *image, const Clay_Bounding
   SDL_RenderCopy(renderer_, texture, nullptr, &dest);
 }
 
+SDL_Texture *Sdl2Backend::liveTexture(const DecodedImage *image) {
+  LiveTexture &live = liveTextures_[image];
+  if (live.texture && live.serial == image->serial) return live.texture;
+  if (!live.texture || live.width != image->width || live.height != image->height) {
+    if (live.texture) SDL_DestroyTexture(live.texture);
+    live.texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, image->width, image->height);
+    if (!live.texture) {
+      liveTextures_.erase(image);
+      return nullptr;
+    }
+    live.width = image->width;
+    live.height = image->height;
+  }
+  SDL_UpdateTexture(live.texture, nullptr, image->rgba, image->width * 4);
+  live.serial = image->serial;
+  return live.texture;
+}
+
+void Sdl2Backend::forgetImage(const void *image) {
+  const auto found = liveTextures_.find(image);
+  if (found == liveTextures_.end()) return;
+  if (found->second.texture) SDL_DestroyTexture(found->second.texture);
+  liveTextures_.erase(found);
+}
+
 void Sdl2Backend::drawImage(NativeWidgetMeta &meta, const Clay_BoundingBox &box, const Clay_CornerRadius &corner) {
   if (!meta.image) return;
 
-  SDL_Texture *&texture = imageTextures_[meta.image];
+  SDL_Texture *live = meta.image->serial ? liveTexture(meta.image) : nullptr;
+  if (meta.image->serial && !live) return;
+  SDL_Texture *&texture = live ? live : imageTextures_[meta.image];
   if (!texture) {
     texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, meta.image->width, meta.image->height);
     if (!texture) return;

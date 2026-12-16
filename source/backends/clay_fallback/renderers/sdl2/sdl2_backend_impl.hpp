@@ -42,6 +42,7 @@ public:
     return delta;
   }
   bool ownsScrollMath() const override { return true; }
+  void forgetImage(const void *image) override;
   bool rendersNativeChrome() const override { return false; }
   Clay_Dimensions windowSize() const override;
   Clay_Dimensions measureText(std::string_view text, FontFamily family, uint16_t fontSize, bool bold, bool italic) const override;
@@ -183,6 +184,14 @@ private:
   int clickCount_ = 0;
   bool debugModeChecked_ = false;
   std::unordered_map<const void *, SDL_Texture *> imageTextures_;
+  struct LiveTexture {
+    SDL_Texture *texture = nullptr;
+    int width = 0, height = 0;
+    uint64_t serial = 0;
+  };
+  /** Textures for images that change in place (video frames) */
+  std::unordered_map<const void *, LiveTexture> liveTextures_;
+  SDL_Texture *liveTexture(const DecodedImage *image);
   std::unordered_map<uint64_t, SDL_Texture *> emojiTextures_;
   bool escapePressed_ = false;
   struct DocumentLink {

@@ -23,6 +23,8 @@ inline const char *nerdIconGlyph(std::string_view name) {
     {"star", ""},          {"unlock", ""},       {"upload", ""},
     {"user", ""},          {"visibility", ""},   {"visibility-off", ""},
     {"volume", ""},        {"warning", ""},      {"wifi", ""},
+    {"play", "\uf04b"},       {"pause", "\uf04c"},   {"fullscreen", "\uf065"},
+    {"fullscreen-exit", "\uf066"},
   };
   for (const auto &[key, glyph] : glyphs)
     if (key == name) return glyph;

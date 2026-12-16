@@ -27,8 +27,9 @@ if(N8V_MPV AND NOT EMSCRIPTEN)
       mpv_render_context_set_update_callback
       mpv_render_context_free
     )
+    n8v_pkg_link(_N8V_PC_mpv mpv _n8v_mpv_link)
     n8v_add_wrapper(n8v_mpv_lazy
-      LINK ${_N8V_PC_mpv_LINK_LIBRARIES}
+      LINK ${_n8v_mpv_link}
       LIBRARY_NAMES
         "libmpv.so.${_n8v_mpv_major}"
         "libmpv.so.2"

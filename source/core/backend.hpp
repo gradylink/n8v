@@ -97,6 +97,7 @@ struct Backend {
 
   virtual bool consumeEscapePress() { return false; }
   virtual bool ownsScrollMath() const { return false; }
+  virtual void forgetImage(const void *image) { (void)image; }
 
   virtual void setScrollOffsetY(uint32_t /*containerId*/, float /*y*/) {}
   virtual void setScrollOffsetX(uint32_t /*containerId*/, float /*x*/) {}

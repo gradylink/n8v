@@ -77,7 +77,7 @@ endfunction()
 if(NOT EMSCRIPTEN)
   if(NOT DEFINED _N8V_SDL2_INCLUDE_DIRS)
     if(NOT N8V_LAZY_LOAD)
-      cl_add_dep(SDL2 STATIC)
+      cl_add_dep(SDL2 STATIC OPTIONS "SDL_TEST" "OFF")
     elseif(WIN32)
       cl_add_dep(SDL2 SHARED)
     else()
@@ -163,6 +163,11 @@ if(NOT EMSCRIPTEN)
       SDL_RenderCopyF
       SDL_SetWindowSize
       SDL_SetWindowPosition
+      SDL_InitSubSystem
+      SDL_QuitSubSystem
+      SDL_OpenAudioDevice
+      SDL_PauseAudioDevice
+      SDL_CloseAudioDevice
   )
   target_include_directories(sdl2_lazy PUBLIC ${_N8V_SDL2_INCLUDE_DIRS})
   if(TARGET sdl_headers_copy)
@@ -294,7 +299,7 @@ set(_N8V_PLAIN_ICONS
   "error:circle-exclamation-point" "notification:bell" "notification-off:bell-off" "calendar:calendar" "clock:clock"
   "mail:mail" "folder:folder" "file:file" "image:image" "link:link" "lock:lock"
   "unlock:lock-open" "visibility:eye" "visibility-off:eye-off" "wifi:wifi"
-  "volume:volume-2" "mute:volume-x" "chevron-left:chevron-left" "chevron-right:chevron-right"
+  "volume:volume-2" "mute:volume-x" "play:play" "pause:pause" "fullscreen:maximize" "fullscreen-exit:minimize" "chevron-left:chevron-left" "chevron-right:chevron-right"
   "chevron-up:chevron-up" "chevron-down:chevron-down" "arrow-left:arrow-left"
   "arrow-right:arrow-right" "arrow-up:arrow-up" "arrow-down:arrow-down"
   "external-link:external-link" "user:user" "pin:pin" "mention:at-sign"
@@ -321,7 +326,7 @@ set(_N8V_CUPERTINO_ICONS
   "error:alert-circle" "notification:bell" "notification-off:bell-off" "calendar:calendar" "clock:clock"
   "mail:mail" "folder:folder" "file:file" "image:photo" "link:link" "lock:lock"
   "unlock:lock-open" "visibility:eye" "visibility-off:eye-off" "wifi:wifi"
-  "volume:volume-2" "mute:volume-off" "chevron-left:chevron-left" "chevron-right:chevron-right"
+  "volume:volume-2" "mute:volume-off" "play:player-play" "pause:player-pause" "fullscreen:maximize" "fullscreen-exit:minimize" "chevron-left:chevron-left" "chevron-right:chevron-right"
   "chevron-up:chevron-up" "chevron-down:chevron-down" "arrow-left:arrow-left"
   "arrow-right:arrow-right" "arrow-up:arrow-up" "arrow-down:arrow-down"
   "external-link:external-link" "user:user" "pin:pin" "mention:at"
@@ -348,7 +353,7 @@ set(_N8V_MATERIAL_ICONS
   "error:error" "notification:notifications" "notification-off:notifications_off" "calendar:calendar_today" "clock:schedule"
   "mail:mail" "folder:folder" "file:description" "image:image" "link:link" "lock:lock"
   "unlock:lock_open" "visibility:visibility" "visibility-off:visibility_off" "wifi:wifi"
-  "volume:volume_up" "mute:volume_off" "chevron-left:chevron_left" "chevron-right:chevron_right"
+  "volume:volume_up" "mute:volume_off" "play:play_arrow" "pause:pause" "fullscreen:fullscreen" "fullscreen-exit:fullscreen_exit" "chevron-left:chevron_left" "chevron-right:chevron_right"
   "chevron-up:expand_less" "chevron-down:expand_more" "arrow-left:arrow_back"
   "arrow-right:arrow_forward" "arrow-up:arrow_upward" "arrow-down:arrow_downward"
   "external-link:open_in_new" "user:person" "pin:keep" "mention:alternate_email"
@@ -383,6 +388,7 @@ set(_N8V_FLUENT_ICONS
   "folder:Folder:folder" "file:Document:document" "image:Image:image" "link:Link:link"
   "lock:Lock Closed:lock_closed" "unlock:Lock Open:lock_open" "visibility:Eye:eye"
   "visibility-off:Eye Off:eye_off" "wifi:WiFi 1:wifi_1" "volume:Speaker 2:speaker_2" "mute:Speaker Mute:speaker_mute"
+  "play:Play:play" "pause:Pause:pause" "fullscreen:Full Screen Maximize:full_screen_maximize" "fullscreen-exit:Full Screen Minimize:full_screen_minimize"
   "chevron-left:Chevron Left:chevron_left" "chevron-right:Chevron Right:chevron_right"
   "chevron-up:Chevron Up:chevron_up" "chevron-down:Chevron Down:chevron_down"
   "arrow-left:Arrow Left:arrow_left" "arrow-right:Arrow Right:arrow_right"
@@ -485,7 +491,17 @@ set(N8V_SOURCES
   source/core/image_loader.cpp
   source/core/webp_decode.cpp
   source/core/media/animated_video.cpp
+  source/core/media/video_source.cpp
+  source/core/media/ffmpeg_video.cpp
   source/core/media/mpv_player.cpp
+  source/core/audio/decoder.cpp
+  source/core/audio/decoder_dr.cpp
+  source/core/audio/decoder_vorbis.cpp
+  source/core/audio/decoder_ffmpeg.cpp
+  source/core/audio/output.cpp
+  source/core/audio/output_null.cpp
+  source/core/audio/mixer.cpp
+  source/core/audio/player.cpp
   source/core/icon_registry.cpp
   source/core/icon_loader.cpp
   source/core/tree/recorder.cpp
@@ -541,6 +557,7 @@ else()
     source/backends/clay_fallback/renderers/sdl2/image_field.cpp
     source/backends/clay_fallback/renderers/sdl2/clipboard_files.cpp
     source/backends/clay_fallback/renderers/sdl2/document_field.cpp
+    source/core/audio/output_sdl2.cpp
   )
 endif()
 
@@ -583,6 +600,8 @@ foreach(_n8v_target ${_n8v_targets})
   cl_add_dep(${_n8v_target} clay PRIVATE)
   cl_add_dep(${_n8v_target} stb_truetype PRIVATE)
   cl_add_dep(${_n8v_target} stb_image PRIVATE)
+  cl_add_dep(${_n8v_target} dr_libs PRIVATE)
+  cl_add_dep(${_n8v_target} stb_vorbis PRIVATE)
   cl_add_dep(${_n8v_target} md4c PRIVATE)
 
   if(NOT EMSCRIPTEN)
@@ -612,6 +631,9 @@ foreach(_n8v_target ${_n8v_targets})
   endif()
   if(N8V_HAVE_FFMPEG)
     target_link_libraries(${_n8v_target} PUBLIC ${_N8V_FFMPEG_WRAPPER_TARGETS})
+    if(TARGET ffmpeg_build)
+      add_dependencies(${_n8v_target} ffmpeg_build)
+    endif()
     target_include_directories(${_n8v_target} PRIVATE "${N8V_FFMPEG_GEN_DIR}")
     target_compile_definitions(${_n8v_target} PRIVATE N8V_HAVE_FFMPEG)
   endif()
@@ -744,7 +766,8 @@ if(N8V_INSTALL AND NOT EMSCRIPTEN)
     endif()
   endif()
   foreach(_n8v_lazy_target ${_n8v_lazy_export_targets})
-    if(NOT N8V_LAZY_LOAD)
+    get_target_property(_n8v_direct_wrapper ${_n8v_lazy_target} N8V_DIRECT_WRAPPER)
+    if(_n8v_direct_wrapper)
       n8v_export_dependency_closure(${_n8v_lazy_target})
       continue()
     endif()

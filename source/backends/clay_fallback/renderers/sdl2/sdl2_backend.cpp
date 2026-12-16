@@ -388,6 +388,8 @@ void Sdl2Backend::shutdown() {
   FontManager::cleanup();
   for (auto &[source, texture] : imageTextures_) SDL_DestroyTexture(texture);
   imageTextures_.clear();
+  for (auto &[source, live] : liveTextures_) SDL_DestroyTexture(live.texture);
+  liveTextures_.clear();
   for (auto &[key, texture] : emojiTextures_) SDL_DestroyTexture(texture);
   emojiTextures_.clear();
   if (pointerCursor_) {

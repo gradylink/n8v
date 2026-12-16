@@ -312,6 +312,7 @@ void releaseNode(int ordinal) {
   ui_internal::releaseDropdownState(ordinal);
   ui_internal::releaseSliderState(ordinal);
   ui_internal::releaseSidebarState(ordinal);
+  ui_internal::releaseMediaState(ordinal);
 }
 
 void openFlex(const n8v_flex_options &options) {

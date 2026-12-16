@@ -12,6 +12,8 @@ struct DecodedImage {
   const uint8_t *rgba = nullptr;
   int width = 0;
   int height = 0;
+  /** Nonzero for an image whose pixels change in place (a video frame); bumped on every change so renderers upload it again. */
+  uint64_t serial = 0;
 };
 
 const DecodedImage *getOrDecodeImage(const n8v_image_options &options);
