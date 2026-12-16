@@ -29,7 +29,8 @@ struct DocCursor {
 
 } // namespace
 
-void Sdl2Backend::renderDocument(NativeWidgetMeta &meta, const Clay_BoundingBox &box) {
+void Sdl2Backend::renderDocument(NativeWidgetMeta &meta, const Clay_BoundingBox &box, uint32_t elementId) {
+  currentDocumentElement_ = elementId;
   if (!meta.documentAst) return;
 
   FontFamily family = meta.documentFont;
@@ -39,7 +40,7 @@ void Sdl2Backend::renderDocument(NativeWidgetMeta &meta, const Clay_BoundingBox 
 
   DocCursor cursor{box.x, box.width, box.x, box.y};
 
-  auto lineHeightFor = [](uint16_t fontSize) { return fontSize * 1.4f; };
+  auto lineHeightFor = [](uint16_t fontSize) { return fontSize * n8v::detail::markdown::kDocumentLineHeight; };
 
   float lineExtra = 0.0f; // how much taller than usual the current line is because of an inline image
 
@@ -107,7 +108,7 @@ void Sdl2Backend::renderDocument(NativeWidgetMeta &meta, const Clay_BoundingBox 
         }
         drawWord(word, fontSize, bold, run.italic, run.strikethrough, link, w, styled ? &style : nullptr);
         if (link && (!styled || style.clickable)) {
-          documentLinks_.push_back({Clay_BoundingBox{cursor.x, cursor.y, w, lineHeightFor(fontSize)}, run.linkUrl});
+          documentLinks_.push_back({Clay_BoundingBox{cursor.x, cursor.y, w, lineHeightFor(fontSize)}, run.linkUrl, currentDocumentElement_});
           if (styled) {
             const n8v_color underline = style.foreground.a > 0.0f ? style.foreground : n8v_color{baseColor.r, baseColor.g, baseColor.b, baseColor.a};
             drawFilledRect(Clay_BoundingBox{cursor.x, cursor.y + lineHeightFor(fontSize) - 4.0f, w, 1.0f}, Clay_Color{underline.r, underline.g, underline.b, underline.a});

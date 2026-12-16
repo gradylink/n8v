@@ -33,7 +33,7 @@ public:
   }
   bool windowFocused() const override { return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) != 0; }
   bool showMessageDialog(const MessageDialogRequest &request, MessageDialogDone done) override;
-  bool pointerDown() const override { return pointerDown_; }
+  bool pointerDown() const override { return frameDown_; }
   bool isEntryFocused(int ordinal) const override { return entry_.ordinal == ordinal; }
   bool consumeEscapePress() override { return std::exchange(escapePressed_, false); }
   Clay_Vector2 consumeScrollDelta() override {
@@ -126,7 +126,7 @@ private:
 
   void drawImage(NativeWidgetMeta &meta, const Clay_BoundingBox &box, const Clay_CornerRadius &corner);
   void drawInlineImage(const DecodedImage *image, const Clay_BoundingBox &box);
-  void renderDocument(NativeWidgetMeta &meta, const Clay_BoundingBox &box);
+  void renderDocument(NativeWidgetMeta &meta, const Clay_BoundingBox &box, uint32_t elementId);
 
   size_t hitTestOffset(std::string_view text, FontFamily family, uint16_t fontSize, float localX, bool bold = false, bool italic = false) const;
   float caretPixelX(std::string_view text, FontFamily family, uint16_t fontSize, size_t byteOffset, bool bold = false, bool italic = false) const;
@@ -157,6 +157,9 @@ private:
   float windowToLayout() const { return pixelRatio_ / scale_; }
   float pointerX_ = 0.0f, pointerY_ = 0.0f;
   bool pointerDown_ = false;
+  bool pressPending_ = false;
+  float pressX_ = 0, pressY_ = 0;
+  bool frameDown_ = false;
   SDL_Cursor *defaultCursor_ = nullptr;
   SDL_Cursor *pointerCursor_ = nullptr;
   SDL_Cursor *textCursor_ = nullptr;
@@ -198,7 +201,9 @@ private:
   struct DocumentLink {
     Clay_BoundingBox box;
     std::string url;
+    uint32_t element = 0;
   };
+  uint32_t currentDocumentElement_ = 0;
   std::vector<DocumentLink> documentLinks_;
   Clay_Vector2 pendingScrollDelta_{0, 0};
   std::vector<SDL_Rect> clipStack_;

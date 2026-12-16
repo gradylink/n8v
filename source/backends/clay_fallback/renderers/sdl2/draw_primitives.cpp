@@ -221,6 +221,32 @@ void Sdl2Backend::appendArcN(std::vector<SDL_FPoint> &points, float cx, float cy
   }
 }
 
+namespace {
+
+struct EdgePoint {
+  SDL_FPoint position;
+  SDL_FPoint normal;
+};
+
+void arcPoints(std::vector<EdgePoint> &out, float cx, float cy, float radius, float startAngle, float endAngle, int segments) {
+  for (int i = 0; i <= segments; ++i) {
+    const float angle = startAngle + (endAngle - startAngle) * ((float)i / (float)segments);
+    const float nx = std::cos(angle), ny = std::sin(angle);
+    out.push_back({{cx + nx * radius, cy + ny * radius}, {nx, ny}});
+  }
+}
+
+int arcSegments(float radius) { return std::clamp((int)(radius * 0.6f) + 2, 3, 20); }
+
+float edgeFeather() { return 0.5f / displayScale(); }
+
+SDL_Vertex edgeVertex(const EdgePoint &point, float offset, SDL_Color tint, Uint8 alpha) {
+  tint.a = alpha;
+  return {{point.position.x + point.normal.x * offset, point.position.y + point.normal.y * offset}, tint, {0, 0}};
+}
+
+} // namespace
+
 void Sdl2Backend::drawRoundedRectBorder(const Clay_BoundingBox &box, const Clay_Color &color, const Clay_CornerRadius &corner, float strokeWidth) {
   if (strokeWidth <= 0.0f || box.width <= 0.0f || box.height <= 0.0f) return;
   float limit = std::min(box.width, box.height) * 0.5f;
@@ -233,42 +259,39 @@ void Sdl2Backend::drawRoundedRectBorder(const Clay_BoundingBox &box, const Clay_
   float ibr = std::max(br - sw, 0.0f), ibl = std::max(bl - sw, 0.0f);
 
   const float pi = 3.14159265358979323846f;
-  int segTl = std::clamp((int)(tl * 0.6f) + 2, 3, 20);
-  int segTr = std::clamp((int)(tr * 0.6f) + 2, 3, 20);
-  int segBr = std::clamp((int)(br * 0.6f) + 2, 3, 20);
-  int segBl = std::clamp((int)(bl * 0.6f) + 2, 3, 20);
+  const int segTl = arcSegments(tl), segTr = arcSegments(tr), segBr = arcSegments(br), segBl = arcSegments(bl);
 
-  std::vector<SDL_FPoint> outer, inner;
-  appendArcN(outer, box.x + tl, box.y + tl, tl, pi, pi * 1.5f, segTl);
-  appendArcN(outer, box.x + box.width - tr, box.y + tr, tr, pi * 1.5f, pi * 2.0f, segTr);
-  appendArcN(outer, box.x + box.width - br, box.y + box.height - br, br, 0.0f, pi * 0.5f, segBr);
-  appendArcN(outer, box.x + bl, box.y + box.height - bl, bl, pi * 0.5f, pi, segBl);
+  std::vector<EdgePoint> outer, inner;
+  arcPoints(outer, box.x + tl, box.y + tl, tl, pi, pi * 1.5f, segTl);
+  arcPoints(outer, box.x + box.width - tr, box.y + tr, tr, pi * 1.5f, pi * 2.0f, segTr);
+  arcPoints(outer, box.x + box.width - br, box.y + box.height - br, br, 0.0f, pi * 0.5f, segBr);
+  arcPoints(outer, box.x + bl, box.y + box.height - bl, bl, pi * 0.5f, pi, segBl);
 
-  appendArcN(inner, box.x + sw + itl, box.y + sw + itl, itl, pi, pi * 1.5f, segTl);
-  appendArcN(inner, box.x + box.width - sw - itr, box.y + sw + itr, itr, pi * 1.5f, pi * 2.0f, segTr);
-  appendArcN(inner, box.x + box.width - sw - ibr, box.y + box.height - sw - ibr, ibr, 0.0f, pi * 0.5f, segBr);
-  appendArcN(inner, box.x + sw + ibl, box.y + box.height - sw - ibl, ibl, pi * 0.5f, pi, segBl);
+  arcPoints(inner, box.x + sw + itl, box.y + sw + itl, itl, pi, pi * 1.5f, segTl);
+  arcPoints(inner, box.x + box.width - sw - itr, box.y + sw + itr, itr, pi * 1.5f, pi * 2.0f, segTr);
+  arcPoints(inner, box.x + box.width - sw - ibr, box.y + box.height - sw - ibr, ibr, 0.0f, pi * 0.5f, segBr);
+  arcPoints(inner, box.x + sw + ibl, box.y + box.height - sw - ibl, ibl, pi * 0.5f, pi, segBl);
 
-  size_t n = outer.size();
+  const size_t n = outer.size();
   if (n != inner.size() || n < 2) return;
 
-  SDL_Color tint{(Uint8)color.r, (Uint8)color.g, (Uint8)color.b, (Uint8)color.a};
+  const float feather = edgeFeather();
+  const SDL_Color tint{(Uint8)color.r, (Uint8)color.g, (Uint8)color.b, (Uint8)color.a};
   std::vector<SDL_Vertex> vertices;
-  vertices.reserve(n * 2);
-  for (size_t i = 0; i < n; ++i) vertices.push_back({outer[i], tint, {0, 0}});
-  for (size_t i = 0; i < n; ++i) vertices.push_back({inner[i], tint, {0, 0}});
+  vertices.reserve(n * 4);
+  for (size_t i = 0; i < n; ++i) vertices.push_back(edgeVertex(outer[i], feather, tint, 0));
+  for (size_t i = 0; i < n; ++i) vertices.push_back(edgeVertex(outer[i], -feather, tint, tint.a));
+  for (size_t i = 0; i < n; ++i) vertices.push_back(edgeVertex(inner[i], feather, tint, tint.a));
+  for (size_t i = 0; i < n; ++i) vertices.push_back(edgeVertex(inner[i], -feather, tint, 0));
 
   std::vector<int> indices;
-  indices.reserve(n * 6);
+  indices.reserve(n * 18);
   for (size_t i = 0; i < n; ++i) {
-    size_t j = (i + 1) % n;
-    int o0 = (int)i, o1 = (int)j, i0 = (int)(n + i), i1 = (int)(n + j);
-    indices.push_back(o0);
-    indices.push_back(o1);
-    indices.push_back(i0);
-    indices.push_back(i0);
-    indices.push_back(o1);
-    indices.push_back(i1);
+    const size_t j = (i + 1) % n;
+    for (int row = 0; row < 3; ++row) {
+      const int a0 = (int)(row * n + i), a1 = (int)(row * n + j), b0 = (int)((row + 1) * n + i), b1 = (int)((row + 1) * n + j);
+      indices.insert(indices.end(), {a0, a1, b0, b0, a1, b1});
+    }
   }
 
   SDL_RenderGeometry(renderer_, nullptr, vertices.data(), (int)vertices.size(), indices.data(), (int)indices.size());
@@ -287,23 +310,29 @@ void Sdl2Backend::drawRoundedRect(const Clay_BoundingBox &box, const Clay_Color 
   }
 
   const float pi = 3.14159265358979323846f;
-  SDL_Color tint{(Uint8)color.r, (Uint8)color.g, (Uint8)color.b, (Uint8)color.a};
+  const SDL_Color tint{(Uint8)color.r, (Uint8)color.g, (Uint8)color.b, (Uint8)color.a};
 
+  std::vector<EdgePoint> edge;
+  arcPoints(edge, box.x + tl, box.y + tl, tl, pi, pi * 1.5f, arcSegments(tl));
+  arcPoints(edge, box.x + box.width - tr, box.y + tr, tr, pi * 1.5f, pi * 2.0f, arcSegments(tr));
+  arcPoints(edge, box.x + box.width - br, box.y + box.height - br, br, 0.0f, pi * 0.5f, arcSegments(br));
+  arcPoints(edge, box.x + bl, box.y + box.height - bl, bl, pi * 0.5f, pi, arcSegments(bl));
+
+  const size_t n = edge.size();
+  const float feather = edgeFeather();
   std::vector<SDL_Vertex> vertices;
+  vertices.reserve(n * 2 + 1);
   vertices.push_back({{box.x + box.width * 0.5f, box.y + box.height * 0.5f}, tint, {0, 0}});
+  for (size_t i = 0; i < n; ++i) vertices.push_back(edgeVertex(edge[i], -feather, tint, tint.a));
+  for (size_t i = 0; i < n; ++i) vertices.push_back(edgeVertex(edge[i], feather, tint, 0));
 
-  appendArc(vertices, tint, box.x + tl, box.y + tl, tl, pi, pi * 1.5f);
-  appendArc(vertices, tint, box.x + box.width - tr, box.y + tr, tr, pi * 1.5f, pi * 2.0f);
-  appendArc(vertices, tint, box.x + box.width - br, box.y + box.height - br, br, 0.0f, pi * 0.5f);
-  appendArc(vertices, tint, box.x + bl, box.y + box.height - bl, bl, pi * 0.5f, pi);
-
-  int perimeter = (int)vertices.size() - 1;
   std::vector<int> indices;
-  indices.reserve((size_t)perimeter * 3);
-  for (int i = 0; i < perimeter; ++i) {
-    indices.push_back(0);
-    indices.push_back(1 + i);
-    indices.push_back(1 + (i + 1) % perimeter);
+  indices.reserve(n * 9);
+  for (size_t i = 0; i < n; ++i) {
+    const size_t j = (i + 1) % n;
+    const int rim0 = (int)(1 + i), rim1 = (int)(1 + j), fade0 = (int)(1 + n + i), fade1 = (int)(1 + n + j);
+    indices.insert(indices.end(), {0, rim0, rim1});
+    indices.insert(indices.end(), {rim0, fade0, rim1, rim1, fade0, fade1});
   }
 
   SDL_RenderGeometry(renderer_, nullptr, vertices.data(), (int)vertices.size(), indices.data(), (int)indices.size());

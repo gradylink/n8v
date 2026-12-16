@@ -134,6 +134,9 @@ bool Sdl2Backend::pumpEvents() {
       if (event.button.button == SDL_BUTTON_LEFT) {
         pointerDown_ = true;
         justClicked_ = true;
+        pressPending_ = true;
+        pressX_ = (float)event.button.x * windowToLayout();
+        pressY_ = (float)event.button.y * windowToLayout();
       }
       break;
     case SDL_MOUSEBUTTONUP:
@@ -191,7 +194,10 @@ void Sdl2Backend::beginFrame() {
     if (debug && std::string_view(debug) == "1") Clay_SetDebugModeEnabled(true);
   }
 
-  Clay_SetPointerState({pointerX_, pointerY_}, pointerDown_);
+  const bool pressedSinceLastFrame = pressPending_ && !pointerDown_;
+  frameDown_ = pointerDown_ || pressPending_;
+  Clay_SetPointerState(pressedSinceLastFrame ? Clay_Vector2{pressX_, pressY_} : Clay_Vector2{pointerX_, pointerY_}, frameDown_);
+  pressPending_ = false;
   const Color window = activePaint().windowBackground();
   SDL_SetRenderDrawColor(renderer_, (Uint8)window.r, (Uint8)window.g, (Uint8)window.b, 255);
   SDL_RenderClear(renderer_);
@@ -239,7 +245,7 @@ void Sdl2Backend::present(Clay_RenderCommandArray commands) {
         break;
       }
       if (meta && meta->kind == NativeWidgetKind::Document) {
-        renderDocument(*meta, command->boundingBox);
+        renderDocument(*meta, command->boundingBox, command->id);
         break;
       }
 
@@ -357,6 +363,7 @@ void Sdl2Backend::present(Clay_RenderCommandArray commands) {
 
   for (const DocumentLink &link : documentLinks_) {
     if (pointerX_ < link.box.x || pointerX_ > link.box.x + link.box.width || pointerY_ < link.box.y || pointerY_ > link.box.y + link.box.height) continue;
+    if (!Clay_PointerOver(Clay_ElementId{link.element})) continue;
     ui_internal::pendingCursor = CursorKind::Pointer;
     if (justClicked_) openUrl(link.url);
     break;

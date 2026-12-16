@@ -88,7 +88,7 @@ void entry(const n8v_entry_options &options, int ordinal) {
   } else if (!floatingLabelStyle && !placeholderView.empty()) {
     displayText = placeholderView;
   } else {
-    displayText = " ";
+    displayText = "\xC2\xA0";
   }
 
   Clay_ElementDeclaration decl = {};

@@ -41,6 +41,8 @@ struct Block {
 
 using Document = std::vector<Block>;
 
+inline constexpr float kDocumentLineHeight = 1.25f;
+
 Document parse(std::string_view source);
 
 struct CachedDocument {

@@ -28,10 +28,10 @@ float measureDocumentHeight(const n8v::detail::markdown::Document &doc, n8v::Fon
   using n8v::detail::markdown::BlockKind;
   using n8v::detail::markdown::InlineRun;
 
-  if (maxWidth <= 0.0f) return baseFontSize * 1.4f;
+  if (maxWidth <= 0.0f) return baseFontSize * n8v::detail::markdown::kDocumentLineHeight;
 
   n8v::Backend &backend = n8v::activeBackend();
-  auto lineHeightFor = [](uint16_t fontSize) { return fontSize * 1.4f; };
+  auto lineHeightFor = [](uint16_t fontSize) { return fontSize * n8v::detail::markdown::kDocumentLineHeight; };
 
   float x = 0.0f;
   float y = 0.0f;
@@ -153,7 +153,7 @@ void document(const n8v_document_options &options, int ordinal) {
     Clay_ElementData previous = Clay_GetElementData(elementId);
     const n8v::TextPaint measurePaint = n8v::activePaint().text(n8v::TextOptions{});
     float measuredHeight = previous.found ? measureDocumentHeight(*cached.document, measurePaint.font, measurePaint.fontSize, previous.boundingBox.width, options.image_state)
-                                          : measurePaint.fontSize * 1.4f;
+                                          : measurePaint.fontSize * n8v::detail::markdown::kDocumentLineHeight;
     heightSizing = n8v::Sizing::fixed(measuredHeight);
   }
   decl.layout.sizing.height = n8v::detail::toClay(heightSizing);
