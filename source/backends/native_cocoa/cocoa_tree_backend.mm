@@ -44,6 +44,7 @@
 @public
   std::function<void()> onLayout;
   bool blocksEvents;
+  bool shieldsCursor;
 }
 @property(nonatomic, strong) NSColor *fillColor;
 @property(nonatomic, strong) NSColor *borderColor;
@@ -95,7 +96,7 @@
   return blocksEvents ? nil : [super menuForEvent:event];
 }
 - (void)resetCursorRects {
-  if (blocksEvents) [self addCursorRect:self.bounds cursor:NSCursor.arrowCursor];
+  if (blocksEvents || shieldsCursor) [self addCursorRect:self.bounds cursor:NSCursor.arrowCursor];
 }
 - (void)layout {
   [super layout];
@@ -309,9 +310,30 @@
   std::function<bool()> onPaste;
 }
 @property(nonatomic, copy) NSString *placeholder;
++ (void)clearSelectionsExcept:(N8VTextView *)keep;
 @end
 
 @implementation N8VTextView
++ (NSHashTable<N8VTextView *> *)instances {
+  static NSHashTable<N8VTextView *> *table = [NSHashTable weakObjectsHashTable];
+  return table;
+}
++ (void)clearSelectionsExcept:(N8VTextView *)keep {
+  for (N8VTextView *view in [self.instances allObjects])
+    if (view != keep && view.selectedRange.length > 0) view.selectedRange = NSMakeRange(0, 0);
+}
+- (instancetype)initWithFrame:(NSRect)frame textContainer:(NSTextContainer *)container {
+  if ((self = [super initWithFrame:frame textContainer:container])) [N8VTextView.instances addObject:self];
+  return self;
+}
+- (void)setSelectedRanges:(NSArray<NSValue *> *)ranges affinity:(NSSelectionAffinity)affinity stillSelecting:(BOOL)stillSelecting {
+  [super setSelectedRanges:ranges affinity:affinity stillSelecting:stillSelecting];
+  if (self.selectedRange.length > 0 && self.window.firstResponder == self) [N8VTextView clearSelectionsExcept:self];
+}
+- (void)mouseDown:(NSEvent *)event {
+  [N8VTextView clearSelectionsExcept:self];
+  [super mouseDown:event];
+}
 - (void)keyDown:(NSEvent *)event {
   if (onKeyDown && onKeyDown(event)) return;
   [super keyDown:event];
@@ -1438,6 +1460,11 @@ bool CocoaTreeBackend::onLocalEvent(NSEvent *event) {
     return !modalOpen || ([first isKindOfClass:NSView.class] && !behindModal(static_cast<NSView *>(first)) && first != window_.contentView.superview);
   }
   NSView *under = escape ? nil : [rootView_ hitTest:[rootView_ convertPoint:event.locationInWindow fromView:nil]];
+  if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown) {
+    bool onText = false;
+    for (NSView *view = under; view && !onText; view = view.superview) onText = [view isKindOfClass:N8VTextView.class];
+    if (!onText) [N8VTextView clearSelectionsExcept:nil];
+  }
   std::vector<PNode *> dismissed;
   for (PNode *pn : live_) {
     const auto *o = propsOf<n8v_floating_options>(*pn);
@@ -2033,6 +2060,7 @@ void CocoaTreeBackend::apply(NativeNode &nn) {
       [&](const n8v_panel_options &o) { applyPanel(nn, o); },
       [&](const n8v_floating_options &o) {
         nn.content->blocksEvents = o.scrim;
+        nn.content->shieldsCursor = o.opaque && !o.scrim;
         [nn.content.window invalidateCursorRectsForView:nn.content];
         if (o.scrim) {
           nn.content.fillColor = [NSColor colorWithWhite:0 alpha:0.45];
