@@ -65,6 +65,8 @@ struct Backend {
 
   virtual Clay_Dimensions windowSize() const = 0;
 
+  virtual bool windowControlsInset(float & /*left*/, float & /*top*/) const { return false; }
+
   /**
    * @param bold Whether to measure the bold variant of the font.
    * @param italic Whether to measure the italic variant of the font.

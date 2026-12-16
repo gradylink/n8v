@@ -84,6 +84,14 @@ bool n8v_window_size(float *width, float *height) {
   return true;
 }
 
+bool n8v_window_controls_inset(float *left, float *top) {
+  float l = 0.0f, t = 0.0f;
+  if (!n8v::activeBackend().windowControlsInset(l, t)) return false;
+  if (left) *left = l;
+  if (top) *top = t;
+  return true;
+}
+
 bool n8v_is_dark_theme(void) { return n8v::activeBackend().prefersDark(); }
 
 void n8v_show_file_dialog(n8v_file_dialog_options options) {

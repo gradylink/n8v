@@ -5,6 +5,7 @@
 #include <n8v/options.hpp>
 #include <n8v/style.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -14,7 +15,6 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <algorithm>
 #include <vector>
 
 namespace n8v::detail {
@@ -649,14 +649,16 @@ inline void openSidebar(const SidebarOptions &options) {
     leftTip = options.leftButton->tooltip;
     c_opts.left_button.icon = leftIcon.c_str();
     c_opts.left_button.tooltip = leftTip.c_str();
-    if (options.leftButton->onClick) callback_bridge::bridge(callback_bridge::clickClosures, options.leftButton->onClick, c_opts.left_button.on_click, c_opts.left_button.on_click_userdata);
+    if (options.leftButton->onClick)
+      callback_bridge::bridge(callback_bridge::clickClosures, options.leftButton->onClick, c_opts.left_button.on_click, c_opts.left_button.on_click_userdata);
   }
   if (options.rightButton) {
     rightIcon = options.rightButton->icon;
     rightTip = options.rightButton->tooltip;
     c_opts.right_button.icon = rightIcon.c_str();
     c_opts.right_button.tooltip = rightTip.c_str();
-    if (options.rightButton->onClick) callback_bridge::bridge(callback_bridge::clickClosures, options.rightButton->onClick, c_opts.right_button.on_click, c_opts.right_button.on_click_userdata);
+    if (options.rightButton->onClick)
+      callback_bridge::bridge(callback_bridge::clickClosures, options.rightButton->onClick, c_opts.right_button.on_click, c_opts.right_button.on_click_userdata);
   }
   n8v_open_sidebar(c_opts);
 }
@@ -1290,6 +1292,12 @@ inline std::optional<std::pair<float, float>> windowSize() {
   float width = 0.0f, height = 0.0f;
   if (!n8v_window_size(&width, &height)) return std::nullopt;
   return std::pair<float, float>{width, height};
+}
+
+inline std::optional<std::pair<float, float>> windowControlsInset() {
+  float left = 0.0f, top = 0.0f;
+  if (!n8v_window_controls_inset(&left, &top)) return std::nullopt;
+  return std::pair<float, float>{left, top};
 }
 
 inline void wake() { n8v_wake(); }

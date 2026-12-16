@@ -873,6 +873,9 @@ N8V_API bool n8v_is_dark_theme(void);
 
 /** The window's size in logical pixels (the terminal's, in cells times 8x16, for the terminal backend). False if the backend cannot say. */
 N8V_API bool n8v_window_size(float *width, float *height);
+
+/** How far the window's own controls (the macOS traffic lights) reach into the content, from the left and from the top, in logical pixels. False when they do not overlap it. */
+N8V_API bool n8v_window_controls_inset(float *left, float *top);
 N8V_API void n8v_shutdown(void);
 
 N8V_API void n8v_set_style_family(n8v_style_family family);

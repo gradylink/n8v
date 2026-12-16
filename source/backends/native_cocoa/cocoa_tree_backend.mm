@@ -989,6 +989,16 @@ public:
     if (!rootView_) return {0, 0};
     return {(float)rootView_.bounds.size.width, (float)rootView_.bounds.size.height};
   }
+  bool windowControlsInset(float &left, float &top) const override {
+    if (!window_ || !(window_.styleMask & NSWindowStyleMaskFullSizeContentView) || (window_.styleMask & NSWindowStyleMaskFullScreen)) return false;
+    NSButton *zoom = [window_ standardWindowButton:NSWindowZoomButton];
+    if (!zoom || zoom.hidden || !window_.contentView) return false;
+    const NSRect inWindow = [zoom convertRect:zoom.bounds toView:nil];
+    const NSRect inContent = [window_.contentView convertRect:inWindow fromView:nil];
+    left = (float)std::ceil(NSMaxX(inContent) + 8.0);
+    top = (float)std::ceil(window_.contentView.isFlipped ? NSMaxY(inContent) : window_.contentView.bounds.size.height - NSMinY(inContent));
+    return true;
+  }
   Clay_Dimensions measureText(std::string_view, FontFamily, uint16_t, bool, bool) const override { return {0, 0}; }
 
   bool rendersFromClay() const override { return false; }
