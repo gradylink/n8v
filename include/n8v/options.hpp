@@ -65,6 +65,8 @@ struct TextOptions {
   std::function<void()> onClick = nullptr;
   /** With onClick, the text stays clickable but keeps its own look (color, no underline) instead of being painted as a link. */
   bool clickUnstyled = false;
+  /** Lets the user select the text with the mouse and copy it. Backends that can't select (e.g. a terminal, which has its own selection) ignore it. */
+  bool selectable = false;
   /** Ignored by style families that pick their own color (e.g. links). */
   Color color = {0, 0, 0, 255};
 };

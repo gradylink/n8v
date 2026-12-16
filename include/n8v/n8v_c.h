@@ -234,6 +234,8 @@ typedef struct n8v_text_options {
   void *on_click_userdata;
   /** With `on_click`, the text stays clickable but keeps its own look instead of being painted as a link. */
   bool click_unstyled;
+  /** Lets the user select the text with the mouse and copy it. Backends that can't select ignore it. */
+  bool selectable;
 } n8v_text_options;
 
 typedef enum n8v_icon_variant {

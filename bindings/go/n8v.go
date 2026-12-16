@@ -130,7 +130,7 @@ type config struct {
 	attachParent           C.n8v_attach_point
 	offsetX, offsetY       float64
 
-	small, darken, large, clickUnstyled bool
+	small, darken, large, clickUnstyled, selectable bool
 	accent                              C.n8v_color
 	hasPadding                          bool
 	buttonImage                         string
@@ -295,6 +295,9 @@ func Large() Option  { return func(c *config) { c.large = true } }
 
 // ClickUnstyled, with OnClick, keeps Text clickable but not painted as a link.
 func ClickUnstyled() Option { return func(c *config) { c.clickUnstyled = true } }
+
+// Selectable lets the user select Text with the mouse and copy it. Backends that can't select ignore it.
+func Selectable() Option { return func(c *config) { c.selectable = true } }
 
 // Accent draws a colored bar down a Panel's left edge. Alpha 0 means none. Channels range from 0 to 255.
 func Accent(r, g, b, a float64) Option {
@@ -633,7 +636,7 @@ func Text(label string, opts ...Option) {
 	C.n8v_go_text(C.n8v_text_options{
 		bold: C.bool(c.bold), italic: C.bool(c.italic), strikethrough: C.bool(c.strike),
 		small: C.bool(c.small), darken: C.bool(c.darken), large: C.bool(c.large),
-		url: cstr(c.url), color: c.color, on_click: fn, on_click_userdata: ud, click_unstyled: C.bool(c.clickUnstyled),
+		url: cstr(c.url), color: c.color, on_click: fn, on_click_userdata: ud, click_unstyled: C.bool(c.clickUnstyled), selectable: C.bool(c.selectable),
 	}, cstr(label))
 }
 

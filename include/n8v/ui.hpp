@@ -210,6 +210,7 @@ inline TextOptions fromC(n8v_text_options options) {
     .darken = options.darken,
     .large = options.large,
     .url = toView(options.url),
+    .selectable = options.selectable,
     .color = fromC(options.color)
   };
 }
@@ -224,6 +225,7 @@ inline n8v_text_options toC(const TextOptions &options) {
   c.small = options.small;
   c.darken = options.darken;
   c.large = options.large;
+  c.selectable = options.selectable;
   c.url = urlStorage.c_str();
   c.color = toC(options.color);
   return c;
@@ -729,6 +731,7 @@ struct LeafBuilder {
       c_opts.url = urlStorage.c_str();
       c_opts.color = toC(textOptions.color);
       c_opts.click_unstyled = textOptions.clickUnstyled;
+      c_opts.selectable = textOptions.selectable;
       if (textOptions.onClick) callback_bridge::bridge(callback_bridge::clickClosures, std::move(textOptions.onClick), c_opts.on_click, c_opts.on_click_userdata);
       _n8v_set_text_opts(c_opts);
       _n8v_text_commit(labelStorage.c_str());

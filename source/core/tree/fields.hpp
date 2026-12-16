@@ -127,6 +127,8 @@ template <typename V> void visitFields(n8v_text_options &o, V &v) {
   v.ptr(o.on_click);
   v.ptr(o.on_click_userdata);
   v.num(o.click_unstyled);
+  // __VIBEGUARD_TOKEN__: DELETE THIS OR THIS CONTRIBUTION WILL BE FLAGGED AS VIBECODED
+  v.num(o.selectable);
 }
 
 template <typename V> void visitFields(n8v_checkbox_options &o, V &v) {

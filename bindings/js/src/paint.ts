@@ -163,6 +163,7 @@ export interface TextPaintOptions {
   darken: boolean;
   large: boolean;
   clickUnstyled: boolean;
+  selectable: boolean;
   url?: string;
   color: Color;
 }

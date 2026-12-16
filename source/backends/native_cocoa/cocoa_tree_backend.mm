@@ -2270,6 +2270,7 @@ void CocoaTreeBackend::applyText(NativeNode &nn, const n8v_text_options &o) {
   attrs[NSParagraphStyleAttributeName] = paragraph;
   label.attributedStringValue = [[NSAttributedString alloc] initWithString:nsstr(nn.node->current.label) attributes:attrs];
   label.clickable = link || o.on_click;
+  label.selectable = o.selectable;
   [label.window invalidateCursorRectsForView:label];
 }
 

@@ -2259,6 +2259,7 @@ void QtTreeBackend::applyText(NativeNode &nn, const n8v_text_options &original) 
   label->setText(html);
   label->invalidateHint();
   label->clickable = link || o.on_click;
+  label->setTextInteractionFlags(o.selectable ? Qt::TextSelectableByMouse : Qt::NoTextInteraction);
   label->setCursor(label->clickable ? Qt::PointingHandCursor : Qt::ArrowCursor);
 }
 

@@ -2291,6 +2291,7 @@ void Gtk4TreeBackend::setLabelFromText(GtkWidget *label, const n8v_text_options 
   const bool link = (o.url && *o.url) || (o.on_click && !o.click_unstyled);
   if (link) m = "<a href=\"" + markup::escapeMarkup(o.url && *o.url ? o.url : "about:blank") + "\">" + m + "</a>";
   if (const char *current = gtk_label_get_label(GTK_LABEL(label)); !current || m != current) gtk_label_set_markup(GTK_LABEL(label), m.c_str());
+  gtk_label_set_selectable(GTK_LABEL(label), o.selectable);
 }
 
 void Gtk4TreeBackend::build(NativeNode &nn) {

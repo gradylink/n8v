@@ -41,6 +41,7 @@ Napi::Object WriteTextOptions(Napi::Env env, const n8v_text_options &t) {
   o.Set("darken", t.darken);
   o.Set("large", t.large);
   o.Set("clickUnstyled", t.click_unstyled);
+  o.Set("selectable", t.selectable);
   if (t.url) o.Set("url", Napi::String::New(env, t.url));
   o.Set("color", WriteColor(env, t.color));
   return o;

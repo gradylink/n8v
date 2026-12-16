@@ -1298,6 +1298,7 @@ void HtmlTreeBackend::apply(NativeNode &nn) {
         options.darken = o.darken;
         options.large = o.large;
         options.url = o.url ? o.url : "";
+        options.selectable = o.selectable;
         const n8v_color color = resolveThemeColor(o.color);
         options.color = {color.r, color.g, color.b, color.a};
         if (o.on_click) options.onClick = [] {};

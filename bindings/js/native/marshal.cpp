@@ -112,6 +112,7 @@ n8v_text_options ReadTextOptions(const Napi::Object &o, std::string &urlStorage)
   t.darken = BoolOr(o, "darken", false);
   t.large = BoolOr(o, "large", false);
   t.click_unstyled = BoolOr(o, "clickUnstyled", false);
+  t.selectable = BoolOr(o, "selectable", false);
   Napi::Value url = o.Get("url");
   if (url.IsString()) {
     urlStorage = url.As<Napi::String>().Utf8Value();

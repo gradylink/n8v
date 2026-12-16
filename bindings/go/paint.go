@@ -95,7 +95,7 @@ func cornersFromC(r C.n8v_corner_radius) Corners {
 
 // TextPaintOptions is what CustomPaint.Text is asked about: the options of the text being drawn.
 type TextPaintOptions struct {
-	Bold, Italic, Strikethrough, Small, Darken, Large, ClickUnstyled bool
+	Bold, Italic, Strikethrough, Small, Darken, Large, ClickUnstyled, Selectable bool
 	URL                                                              string
 	Color                                                            Rgba
 }
@@ -103,14 +103,14 @@ type TextPaintOptions struct {
 func textPaintOptionsFromC(o *C.n8v_text_options) TextPaintOptions {
 	return TextPaintOptions{
 		Bold: bool(o.bold), Italic: bool(o.italic), Strikethrough: bool(o.strikethrough), Small: bool(o.small), Darken: bool(o.darken),
-		Large: bool(o.large), ClickUnstyled: bool(o.click_unstyled), URL: C.GoString(o.url), Color: rgbaFromC(o.color),
+		Large: bool(o.large), ClickUnstyled: bool(o.click_unstyled), Selectable: bool(o.selectable), URL: C.GoString(o.url), Color: rgbaFromC(o.color),
 	}
 }
 
 func (o TextPaintOptions) toC() (C.n8v_text_options, func()) {
 	c := C.n8v_text_options{
 		bold: C.bool(o.Bold), italic: C.bool(o.Italic), strikethrough: C.bool(o.Strikethrough), small: C.bool(o.Small),
-		darken: C.bool(o.Darken), large: C.bool(o.Large), click_unstyled: C.bool(o.ClickUnstyled), color: o.Color.toC(),
+		darken: C.bool(o.Darken), large: C.bool(o.Large), click_unstyled: C.bool(o.ClickUnstyled), selectable: C.bool(o.Selectable), color: o.Color.toC(),
 	}
 	if o.URL == "" {
 		return c, func() {}

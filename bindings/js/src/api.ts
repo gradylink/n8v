@@ -306,6 +306,8 @@ export interface TextOptions {
   onClick?: () => void;
   /** With `onClick`, keeps the text's own look instead of painting it as a link. */
   clickUnstyled?: boolean;
+  /** Lets the user select the text with the mouse and copy it. Backends that can't select ignore it. */
+  selectable?: boolean;
   color?: Color;
 }
 

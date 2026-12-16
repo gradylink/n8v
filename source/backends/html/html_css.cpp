@@ -120,6 +120,7 @@ std::string textCss(const Paint &paint, const TextOptions &options) {
   std::string css = "&{margin:0;color:" + cssColor(p.color) + ";" + fontDecl(p.font, p.fontSize) + "font-weight:" + (options.bold ? "bold" : "normal") +
                     ";font-style:" + (options.italic ? "italic" : "normal") + ";text-decoration:" + decoration + ";overflow-wrap:anywhere;";
   if (link) css += "cursor:pointer;";
+  if (options.selectable) css += "user-select:text;-webkit-user-select:text;";
   return css + "}\n";
 }
 

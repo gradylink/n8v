@@ -2207,6 +2207,7 @@ void WinUI3TreeBackend::applyText(NativeNode &nn, const n8v_text_options &origin
   if (isDefaultColor) block.ClearValue(muxc::TextBlock::ForegroundProperty());
   else block.Foreground(brushOf(o.color));
   block.Opacity(o.darken ? 0.6 : 1.0);
+  block.IsTextSelectionEnabled(o.selectable);
 }
 
 void WinUI3TreeBackend::applyEntry(NativeNode &nn, const n8v_entry_options &o) {
