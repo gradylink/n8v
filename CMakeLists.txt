@@ -222,6 +222,43 @@ cl_import_source(
 configure_file("${CL_SOURCE_DIR}/selawk.ttf" "${_N8V_FONT_STAGE}/Selawik-Regular.ttf" COPYONLY)
 configure_file("${CL_SOURCE_DIR}/selawkb.ttf" "${_N8V_FONT_STAGE}/Selawik-Bold.ttf" COPYONLY)
 
+set(_N8V_NOTO_REV 0e03236297f1d4827976821753e93efc2bce365a)
+foreach(_noto
+    "NotoSans|NotoSans-Regular|478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823"
+    "NotoSansSymbols|NotoSansSymbols-Regular|d0e98e9a2c046594c5021437273943be7e79e0fd980fde125279e22302212595"
+    "NotoSansSymbols2|NotoSansSymbols2-Regular|c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d"
+    "NotoSansMath|NotoSansMath-Regular|d51afd5739c7ba6c44fcab35a88160e25dfb69a2d4ad0bd99533f8d894af1f96")
+  string(REPLACE "|" ";" _noto_parts "${_noto}")
+  list(GET _noto_parts 0 _noto_family)
+  list(GET _noto_parts 1 _noto_face)
+  list(GET _noto_parts 2 _noto_hash)
+  if(NOT EXISTS "${_N8V_FONT_STAGE}/${_noto_face}.ttf")
+    file(DOWNLOAD
+      "https://github.com/notofonts/notofonts.github.io/raw/${_N8V_NOTO_REV}/fonts/${_noto_family}/hinted/ttf/${_noto_face}.ttf"
+      "${_N8V_FONT_STAGE}/${_noto_face}.ttf"
+      EXPECTED_HASH SHA256=${_noto_hash}
+      STATUS _noto_status)
+    list(GET _noto_status 0 _noto_code)
+    if(NOT _noto_code EQUAL 0)
+      file(REMOVE "${_N8V_FONT_STAGE}/${_noto_face}.ttf")
+      message(FATAL_ERROR "[n8v] couldn't download ${_noto_face}.ttf: ${_noto_status}")
+    endif()
+  endif()
+endforeach()
+
+if(NOT EXISTS "${_N8V_FONT_STAGE}/NotoSansCJKsc-Regular.otf")
+  file(DOWNLOAD
+    "https://github.com/notofonts/noto-cjk/raw/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf"
+    "${_N8V_FONT_STAGE}/NotoSansCJKsc-Regular.otf"
+    EXPECTED_HASH SHA256=2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b
+    STATUS _noto_status)
+  list(GET _noto_status 0 _noto_code)
+  if(NOT _noto_code EQUAL 0)
+    file(REMOVE "${_N8V_FONT_STAGE}/NotoSansCJKsc-Regular.otf")
+    message(FATAL_ERROR "[n8v] couldn't download NotoSansCJKsc-Regular.otf: ${_noto_status}")
+  endif()
+endif()
+
 bundle_add(n8v_fonts
   BASE_DIR "${_N8V_FONT_STAGE}"
   DIRECTORIES "${_N8V_FONT_STAGE}"

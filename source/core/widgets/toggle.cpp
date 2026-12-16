@@ -15,7 +15,6 @@ namespace {
 
 using namespace n8v::detail::ui_internal;
 
-
 void dispatchToggleFlip(Clay_ElementId /*elementId*/, Clay_PointerData pointerData, void *userData) {
   if (pointerData.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME) return;
   auto *meta = static_cast<n8v::detail::NativeWidgetMeta *>(userData);
@@ -63,7 +62,7 @@ void toggle(const n8v_toggle_options &opts, std::string_view labelView, int ordi
     float indicatorSize = labelDims.height;
     pad.left = (uint16_t)(indicatorSize + indicatorSize * 0.4f);
   } else {
-    pad.left = (uint16_t)(paint.trackWidth + paint.trackHeight * 0.5f);
+    pad.left = (uint16_t)(paint.trackWidth + (labelView.empty() ? 0.0f : paint.trackHeight * 0.5f));
   }
   decl.layout.padding = n8v::detail::toClay(pad);
   decl.backgroundColor = {0, 0, 0, 1};

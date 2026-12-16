@@ -18,10 +18,17 @@ struct EmojiQuad {
   size_t codepointIndex = 0;
 };
 
+struct FallbackRun {
+  std::shared_ptr<FontAtlas> atlas;
+  FontGeneration *generation = nullptr;
+  std::vector<GlyphQuad> quads;
+};
+
 struct LineLayoutResult {
   std::shared_ptr<FontAtlas> atlas;
   FontGeneration *generation = nullptr;
   std::vector<GlyphQuad> quads;
+  std::vector<FallbackRun> fallbacks;
   std::vector<EmojiQuad> emoji;
   std::vector<float> caretX;
   float scale = 1.0f;

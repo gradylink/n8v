@@ -124,33 +124,38 @@ void Sdl2Backend::drawText(const Clay_RenderCommand &command, size_t selStartByt
     }
   }
 
-  std::vector<SDL_Vertex> vertices;
-  std::vector<int> indices;
-  vertices.reserve(layout.quads.size() * 4);
-  indices.reserve(layout.quads.size() * 6);
-
   const float pixel = displayScale();
   float originX = std::round(command.boundingBox.x * pixel) / pixel;
   float baselineY = std::round((command.boundingBox.y + layout.generation->ascent * layout.scale) * pixel) / pixel;
 
-  for (const GlyphQuad &quad : layout.quads) {
-    float x0 = originX + quad.x0 * layout.scale;
-    float y0 = baselineY + quad.y0 * layout.scale;
-    float x1 = originX + quad.x1 * layout.scale;
-    float y1 = baselineY + quad.y1 * layout.scale;
+  auto drawQuads = [&](const std::vector<GlyphQuad> &quads, SDL_Texture *atlasTexture) {
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    vertices.reserve(quads.size() * 4);
+    indices.reserve(quads.size() * 6);
+    for (const GlyphQuad &quad : quads) {
+      float x0 = originX + quad.x0 * layout.scale;
+      float y0 = baselineY + quad.y0 * layout.scale;
+      float x1 = originX + quad.x1 * layout.scale;
+      float y1 = baselineY + quad.y1 * layout.scale;
 
-    SDL_Color glyphTint = (hasSelRange && quad.codepointIndex >= selStartCp && quad.codepointIndex < selEndCp) ? selectedTint : tint;
+      SDL_Color glyphTint = (hasSelRange && quad.codepointIndex >= selStartCp && quad.codepointIndex < selEndCp) ? selectedTint : tint;
 
-    int base = (int)vertices.size();
-    vertices.push_back({{x0, y0}, glyphTint, {quad.s0, quad.t0}});
-    vertices.push_back({{x1, y0}, glyphTint, {quad.s1, quad.t0}});
-    vertices.push_back({{x1, y1}, glyphTint, {quad.s1, quad.t1}});
-    vertices.push_back({{x0, y1}, glyphTint, {quad.s0, quad.t1}});
-    indices.insert(indices.end(), {base, base + 1, base + 2, base + 2, base + 3, base});
-  }
+      int base = (int)vertices.size();
+      vertices.push_back({{x0, y0}, glyphTint, {quad.s0, quad.t0}});
+      vertices.push_back({{x1, y0}, glyphTint, {quad.s1, quad.t0}});
+      vertices.push_back({{x1, y1}, glyphTint, {quad.s1, quad.t1}});
+      vertices.push_back({{x0, y1}, glyphTint, {quad.s0, quad.t1}});
+      indices.insert(indices.end(), {base, base + 1, base + 2, base + 2, base + 3, base});
+    }
+    if (!vertices.empty()) SDL_RenderGeometry(renderer_, atlasTexture, vertices.data(), (int)vertices.size(), indices.data(), (int)indices.size());
+  };
 
-  if (!vertices.empty()) {
-    SDL_RenderGeometry(renderer_, texture, vertices.data(), (int)vertices.size(), indices.data(), (int)indices.size());
+  drawQuads(layout.quads, texture);
+  for (FallbackRun &run : layout.fallbacks) {
+    if (!run.generation || run.quads.empty()) continue;
+    if (run.generation->dirty) uploadAtlas(*run.generation);
+    if (auto *fallbackTexture = (SDL_Texture *)run.generation->backendHandle) drawQuads(run.quads, fallbackTexture);
   }
 
   for (const EmojiQuad &emoji : layout.emoji) {

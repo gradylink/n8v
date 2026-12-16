@@ -19,6 +19,26 @@ std::shared_ptr<FontAtlas> ensureAtlas(FontFamily family, bool bold, bool italic
   return atlas;
 }
 
+std::shared_ptr<FontAtlas> fallbackAtlas(size_t index) {
+  static std::vector<std::shared_ptr<FontAtlas>> atlases(bundledFallbackFontCount());
+  std::shared_ptr<FontAtlas> &atlas = atlases[index];
+  if (!atlas) {
+    atlas = FontManager::acquire(bundledFallbackFontKey(index));
+    if (!atlas->isValid()) {
+      std::vector<unsigned char> bytes = bundledFallbackFontBytes(index);
+      if (bytes.empty() || !atlas->loadFromMemory(std::move(bytes))) return atlas = nullptr;
+    }
+  }
+  return atlas;
+}
+
+float lineHeightPerEm(const stbtt_fontinfo &info) { return stbtt_ScaleForMappingEmToPixels(&info, 1.0f) / stbtt_ScaleForPixelHeight(&info, 1.0f); }
+
+bool isInvisible(uint32_t cp) {
+  return cp < 0x20 || (cp >= 0x7F && cp < 0xA0) || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x2028 && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F) ||
+         (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0xFEFF || (cp >= 0xE0000 && cp <= 0xE0FFF);
+}
+
 float scaleFactor = 1.0f;
 
 } // namespace
@@ -51,9 +71,31 @@ bool layoutLine(std::string_view utf8Text, FontFamily family, uint16_t pixelSize
     }
   }
 
+  std::vector<uint8_t> source(codepoints.size(), 0);
+  std::vector<std::vector<uint32_t>> fallbackCodepoints(bundledFallbackFontCount());
+  for (size_t i = 0; i < codepoints.size(); ++i) {
+    const uint32_t cp = codepoints[i];
+    if (kinds[i] != Kind::Glyph || isInvisible(cp) || stbtt_FindGlyphIndex(&atlas->info, (int)cp) != 0) continue;
+    for (size_t face = 0; face < fallbackCodepoints.size(); ++face) {
+      const std::shared_ptr<FontAtlas> candidate = fallbackAtlas(face);
+      if (candidate && stbtt_FindGlyphIndex(&candidate->info, (int)cp) != 0) {
+        source[i] = (uint8_t)(face + 1);
+        fallbackCodepoints[face].push_back(cp);
+        break;
+      }
+    }
+  }
+
   float requestedPixelSize = pixelSize > 0 ? (float)pixelSize : 16.0f;
   int bucket = std::clamp((int)std::lround(requestedPixelSize * scaleFactor), 6, 256);
   FontGeneration &gen = atlas->ensureGeneration(bucket, atlasCodepoints);
+  out.fallbacks.assign(fallbackCodepoints.size(), FallbackRun{});
+  for (size_t face = 0; face < fallbackCodepoints.size(); ++face) {
+    if (fallbackCodepoints[face].empty()) continue;
+    out.fallbacks[face].atlas = fallbackAtlas(face);
+    const int faceBucket = std::clamp((int)std::lround((float)bucket * lineHeightPerEm(out.fallbacks[face].atlas->info) / lineHeightPerEm(atlas->info)), 6, 512);
+    out.fallbacks[face].generation = &out.fallbacks[face].atlas->ensureGeneration(faceBucket, fallbackCodepoints[face]);
+  }
   float scale = requestedPixelSize / (float)gen.pixelSize;
 
   out.atlas = atlas;
@@ -78,6 +120,16 @@ bool layoutLine(std::string_view utf8Text, FontFamily family, uint16_t pixelSize
       continue;
     }
     GlyphQuad q;
+    if (source[idx] != 0) {
+      FallbackRun &run = out.fallbacks[source[idx] - 1];
+      run.atlas->getGlyphQuad(*run.generation, codepoints[idx], penX, penY, q);
+      if (q.valid) {
+        q.codepointIndex = idx;
+        run.quads.push_back(q);
+      }
+      out.caretX.push_back(penX * scale);
+      continue;
+    }
     atlas->getGlyphQuad(gen, codepoints[idx], penX, penY, q);
     if (q.valid) {
       q.codepointIndex = idx;
