@@ -8,6 +8,7 @@ function(_recipe_clay_source)
     NAME clay
     DOWNLOAD_ONLY
     URL https://github.com/nicbarker/clay/archive/${CLAY_REF}.tar.gz
+    PATCHES "${N8V_PATCH_DIR}/clay-table-sizes.patch"
   )
 
   if(NOT EXISTS "${CL_SOURCE_DIR}/clay.h")

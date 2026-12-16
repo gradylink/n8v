@@ -1,0 +1,13 @@
+--- a/clay.h	2026-12-16 10:33:55
++++ b/clay.h	2026-12-16 10:33:55
+@@ -2248,8 +2248,8 @@
+     int32_t maxMeasureTextCacheWordCount = context->maxMeasureTextCacheWordCount;
+     Clay_Arena *arena = &context->internalArena;
+ 
+-    context->scrollContainerDatas = Clay__ScrollContainerDataInternalArray_Allocate_Arena(100, arena);
+-    context->transitionDatas = Clay__TransitionDataInternalArray_Allocate_Arena(200, arena);
++    context->scrollContainerDatas = Clay__ScrollContainerDataInternalArray_Allocate_Arena(maxElementCount, arena);
++    context->transitionDatas = Clay__TransitionDataInternalArray_Allocate_Arena(maxElementCount, arena);
+     context->layoutElementsHashMapInternal = Clay__LayoutElementHashMapItemArray_Allocate_Arena(maxElementCount, arena);
+     context->layoutElementsHashMap = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
+     context->layoutElementsHashMapFreeList = Clay__int32_tArray_Allocate_Arena(maxElementCount, arena);
