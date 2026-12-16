@@ -1,3 +1,4 @@
+#include "edit_keys.hpp"
 #include "sdl2_backend_impl.hpp"
 #include "backends/text_edit_utils.hpp"
 
@@ -57,17 +58,21 @@ void Sdl2Backend::handleTextKey(SDL_Keysym keysym) {
   if (!textSel_.active) return;
   lastActivityTicks_ = SDL_GetTicks();
   const std::string &s = textSel_.text;
-  bool ctrl = (keysym.mod & KMOD_CTRL) != 0;
-  bool shift = (keysym.mod & KMOD_SHIFT) != 0;
+  const EditKeys keys(keysym);
+  const bool shift = keys.shift;
 
   switch (keysym.sym) {
-  case SDLK_LEFT: {
-    size_t target = (!shift && textSel_.hasSelection()) ? textSel_.selStart() : (ctrl ? wordLeft(s, textSel_.cursor) : prevCodepointStart(s, textSel_.cursor));
-    moveTextCursor(target, shift);
-    break;
-  }
+  case SDLK_LEFT:
   case SDLK_RIGHT: {
-    size_t target = (!shift && textSel_.hasSelection()) ? textSel_.selEnd() : (ctrl ? wordRight(s, textSel_.cursor) : nextCodepointStart(s, textSel_.cursor));
+    const bool left = keysym.sym == SDLK_LEFT;
+    if (keys.line) {
+      moveTextCursor(left ? 0 : s.size(), shift);
+      break;
+    }
+    size_t target;
+    if (!shift && textSel_.hasSelection()) target = left ? textSel_.selStart() : textSel_.selEnd();
+    else if (keys.word) target = left ? wordLeft(s, textSel_.cursor) : wordRight(s, textSel_.cursor);
+    else target = left ? prevCodepointStart(s, textSel_.cursor) : nextCodepointStart(s, textSel_.cursor);
     moveTextCursor(target, shift);
     break;
   }
@@ -78,13 +83,13 @@ void Sdl2Backend::handleTextKey(SDL_Keysym keysym) {
     moveTextCursor(s.size(), shift);
     break;
   case SDLK_a:
-    if (ctrl) {
+    if (keys.shortcut) {
       textSel_.anchor = 0;
       textSel_.cursor = s.size();
     }
     break;
   case SDLK_c:
-    if (ctrl && textSel_.hasSelection()) {
+    if (keys.shortcut && textSel_.hasSelection()) {
       std::string selected = s.substr(textSel_.selStart(), textSel_.selEnd() - textSel_.selStart());
       SDL_SetClipboardText(selected.c_str());
     }

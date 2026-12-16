@@ -1,5 +1,6 @@
 #include "backends/text_edit_utils.hpp"
 #include "clipboard_files.hpp"
+#include "edit_keys.hpp"
 #include "sdl2_backend_impl.hpp"
 
 #include "core/native_widget_meta.hpp"
@@ -105,8 +106,9 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
   lastActivityTicks_ = SDL_GetTicks();
   scrollToCaret_ = true;
   std::string &s = *entry_.value;
-  bool ctrl = (keysym.mod & KMOD_CTRL) != 0;
-  bool shift = (keysym.mod & KMOD_SHIFT) != 0;
+  const EditKeys keys(keysym);
+  const bool ctrl = keys.ctrlLike;
+  const bool shift = keys.shift;
 
   if (entry_.onKey) {
     n8v_key key = N8V_KEY_UP;
@@ -115,7 +117,7 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
     else if (keysym.sym == SDLK_DOWN) key = N8V_KEY_DOWN;
     else if (keysym.sym == SDLK_ESCAPE) key = N8V_KEY_ESCAPE;
     else known = false;
-    unsigned mods = (shift ? N8V_MOD_SHIFT : 0u) | (ctrl ? N8V_MOD_CTRL : 0u) | ((keysym.mod & KMOD_ALT) ? N8V_MOD_ALT : 0u);
+    unsigned mods = (shift ? N8V_MOD_SHIFT : 0u) | (ctrl ? N8V_MOD_CTRL : 0u) | (keys.alt ? N8V_MOD_ALT : 0u);
     if (known && entry_.onKey(key, mods, entry_.onKeyUserdata)) return;
   }
 
@@ -124,11 +126,7 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
   case SDLK_RETURN2:
   case SDLK_KP_ENTER:
     if (entry_.multiline) {
-#ifdef __APPLE__
-      const bool command = (keysym.mod & KMOD_GUI) != 0;
-#else
-      const bool command = ctrl;
-#endif
+      const bool command = keys.shortcut;
       if (enterSubmits(entry_.submitMode, command, shift)) {
         if (entry_.onSubmit) entry_.onSubmit(entry_.onSubmitUserdata);
       } else {
@@ -140,15 +138,21 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
     break;
   case SDLK_UP:
   case SDLK_DOWN:
-    if (entry_.multiline) moveEntryCursorVertically(keysym.sym == SDLK_UP ? -1 : 1, shift);
+    if (keys.line) moveEntryCursor(keysym.sym == SDLK_UP ? 0 : s.size(), shift);
+    else if (entry_.multiline) moveEntryCursorVertically(keysym.sym == SDLK_UP ? -1 : 1, shift);
     break;
-  case SDLK_LEFT: {
-    size_t target = (!shift && entry_.hasSelection()) ? entry_.selStart() : (ctrl ? wordLeft(s, entry_.cursor) : prevCodepointStart(s, entry_.cursor));
-    moveEntryCursor(target, shift);
-    break;
-  }
+  case SDLK_LEFT:
   case SDLK_RIGHT: {
-    size_t target = (!shift && entry_.hasSelection()) ? entry_.selEnd() : (ctrl ? wordRight(s, entry_.cursor) : nextCodepointStart(s, entry_.cursor));
+    const bool left = keysym.sym == SDLK_LEFT;
+    if (keys.line) {
+      if (entry_.multiline) moveEntryCursorToLineEdge(!left, shift);
+      else moveEntryCursor(left ? 0 : s.size(), shift);
+      break;
+    }
+    size_t target;
+    if (!shift && entry_.hasSelection()) target = left ? entry_.selStart() : entry_.selEnd();
+    else if (keys.word) target = left ? wordLeft(s, entry_.cursor) : wordRight(s, entry_.cursor);
+    else target = left ? prevCodepointStart(s, entry_.cursor) : nextCodepointStart(s, entry_.cursor);
     moveEntryCursor(target, shift);
     break;
   }
@@ -161,14 +165,14 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
     else moveEntryCursor(s.size(), shift);
     break;
   case SDLK_a:
-    if (ctrl) {
+    if (keys.shortcut) {
       entry_.anchor = 0;
       entry_.cursor = s.size();
     }
     break;
   case SDLK_c:
   case SDLK_x:
-    if (ctrl && entry_.hasSelection()) {
+    if (keys.shortcut && entry_.hasSelection()) {
       std::string selected = s.substr(entry_.selStart(), entry_.selEnd() - entry_.selStart());
       SDL_SetClipboardText(selected.c_str());
       if (keysym.sym == SDLK_x) {
@@ -178,7 +182,7 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
     }
     break;
   case SDLK_v:
-    if (ctrl) {
+    if (keys.shortcut) {
       if (entry_.onPasteFiles) {
         const std::vector<std::string> pasted = clipboardFiles();
         if (!pasted.empty()) {
@@ -196,9 +200,13 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
     }
     break;
   case SDLK_BACKSPACE:
+    if (keys.line && !entry_.hasSelection()) {
+      if (entry_.multiline) moveEntryCursorToLineEdge(false, true);
+      else entry_.anchor = 0;
+    }
     if (entry_.hasSelection()) {
       eraseEntrySelection();
-    } else if (ctrl) {
+    } else if (keys.word) {
       size_t start = wordLeft(s, entry_.cursor);
       s.erase(start, entry_.cursor - start);
       entry_.cursor = entry_.anchor = start;
@@ -212,9 +220,13 @@ void Sdl2Backend::handleEntryKey(SDL_Keysym keysym) {
     fireEntryChange();
     break;
   case SDLK_DELETE:
+    if (keys.line && !entry_.hasSelection()) {
+      if (entry_.multiline) moveEntryCursorToLineEdge(true, true);
+      else entry_.anchor = s.size();
+    }
     if (entry_.hasSelection()) {
       eraseEntrySelection();
-    } else if (ctrl) {
+    } else if (keys.word) {
       size_t end = wordRight(s, entry_.cursor);
       s.erase(entry_.cursor, end - entry_.cursor);
     } else if (entry_.cursor < s.size()) {
