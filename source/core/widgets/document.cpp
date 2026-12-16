@@ -132,7 +132,7 @@ float measureDocumentHeight(const n8v::detail::markdown::Document &doc, n8v::Fon
   };
 
   layoutBlocks(doc);
-  return y + lineHeightFor(baseFontSize);
+  return y + lineHeightFor(baseFontSize) + lineExtra;
 }
 
 } // namespace
